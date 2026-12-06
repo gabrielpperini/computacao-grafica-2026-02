@@ -74,6 +74,8 @@ extern float g_TunnelDimming;
 // Partículas da coleta (main.cpp).
 extern ParticleSystem g_Particles;
 extern JumpAnim g_JumpAnim;
+extern LaneAnim g_LaneAnim;
+extern float g_DeathTime;
 
 // ---------------------------------------------------------------------------
 // Cenários
@@ -2394,6 +2396,113 @@ static bool Check_jump_animation(std::string* why)
     return true;
 }
 
+// lane_dodge (desvio da KayKit na troca de faixa): sem spawn, A troca para a
+// faixa da esquerda e, depois, D volta para o centro. A câmera livre (C)
+// congela o jogo em LANE_FREEZES momentos (começo do desvio, desvio completo,
+// voltando à corrida já na faixa nova, e o desvio completo para o outro
+// lado); a cada congelada o hook põe a câmera à frente do jogador, olhando
+// para ele, e o roteiro tira uma foto. O final_check confere a inclinação
+// (g_LaneAnim.lean) em cada foto: crescendo para um lado, completa, voltando,
+// e completa para o outro lado.
+static const int   LANE_FREEZES     = 4;
+static const float LANE_FREEZE_HOLD = 0.2f;
+// Instantes (s de roteiro) das teclas e das congeladas; entre um e outro o
+// jogo anda (as congeladas anteriores somam LANE_FREEZE_HOLD cada).
+static const float LANE_PRESS_A   = 0.5f;
+static const float LANE_PRESS_D   = 1.6f;
+static const float LANE_FREEZE_AT[LANE_FREEZES] = {0.55f, 0.82f, 1.16f, 1.72f};
+static int   g_LaneShots = 0;
+static float g_LaneLeanAt[LANE_FREEZES];
+static bool  g_LaneWasFree = false;
+
+static void Hook_LaneDodge()
+{
+    const bool free_cam = g_Game.mode == GameMode::FREE_CAMERA;
+    if (free_cam && !g_LaneWasFree && g_LaneShots < LANE_FREEZES)
+        g_LaneLeanAt[g_LaneShots++] = g_LaneAnim.lean;
+    g_LaneWasFree = free_cam;
+    if (!free_cam)
+        return;
+    const float ps = g_Game.player.s, px = g_Game.player.x;
+    const glm::vec4 c = AuditPoint(ps + 4.5f, px + 0.8f, 1.5f);
+    const glm::vec4 l = AuditPoint(ps, px, 1.0f);
+    CameraPose pose;
+    pose.position = c;
+    pose.view_vector = l - c;
+    pose.up = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
+    g_FreeCamera.StartAt(pose);
+}
+
+static bool Check_lane_dodge(std::string* why)
+{
+    char buf[200];
+    const float* l = g_LaneLeanAt;
+    const bool ok = g_LaneShots == LANE_FREEZES && l[0] < -0.2f && l[0] > -0.95f && l[1] <= -0.99f
+                    && l[2] < 0.0f && l[2] > l[1] + 0.2f && l[3] >= 0.99f;
+    if (!ok)
+    {
+        snprintf(buf, sizeof(buf), "congeladas %d de %d; inclinacao %.2f %.2f %.2f %.2f", g_LaneShots,
+                 LANE_FREEZES, l[0], l[1], l[2], l[3]);
+        *why = buf;
+        return false;
+    }
+    return true;
+}
+
+// death_animation (queda da KayKit no game over): sem spawn, o hook põe um trem
+// parado na faixa do jogador DEATH_TRAIN_AHEAD m à frente e pula quando faltam
+// ~0.15 s para encostar nele: o jogador bate no trem no ar, subindo. O roteiro
+// tira fotos (câmera de 3ª pessoa, janela de fim de jogo no alto) ao longo da
+// queda. O final_check confere que a morte foi no ar, que o relógio da queda
+// (g_DeathTime) andou além de DEATH_DURATION em GAME_OVER e que o jogador,
+// congelado no ar pela lógica, continua lá (só o desenho cai).
+static const float DEATH_TRAIN_AHEAD = 12.0f;
+static bool  g_DeathTrainPlaced = false;
+static bool  g_DeathJumped = false;
+static float g_DeathY = -1.0f;      // altura do jogador no 1º quadro em GAME_OVER
+static float g_DeathTimeMax = 0.0f; // maior g_DeathTime visto
+
+static void Hook_DeathAnimation()
+{
+    if (!g_DeathTrainPlaced)
+    {
+        const float half = g_Game.MakeObstacle(ObstacleType::TRAIN, 0, 0.0f).box.max.z;
+        g_Game.obstacles.push_back(g_Game.MakeObstacle(ObstacleType::TRAIN, g_Game.player.lane,
+                                                       g_Game.player.s + DEATH_TRAIN_AHEAD + half));
+        g_DeathTrainPlaced = true;
+    }
+    if (g_Game.mode == GameMode::PLAYING && !g_DeathJumped)
+    {
+        const float front = g_Game.obstacles.back().box.min.z;
+        if (front - (g_Game.player.s + PLAYER_HALF_DEPTH) < g_Game.player.speed * 0.15f)
+        {
+            g_Game.HandleInput(Input::JUMP);
+            g_DeathJumped = true;
+        }
+    }
+    if (g_Game.mode == GameMode::GAME_OVER)
+    {
+        if (g_DeathY < 0.0f)
+            g_DeathY = g_Game.player.y;
+        g_DeathTimeMax = std::max(g_DeathTimeMax, g_DeathTime);
+    }
+}
+
+static bool Check_death_animation(std::string* why)
+{
+    char buf[200];
+    if (g_Game.mode != GameMode::GAME_OVER || !g_DeathJumped || g_DeathY < 0.5f
+        || g_DeathTimeMax < 0.6f || std::fabs(g_Game.player.y - g_DeathY) > 1e-4f)
+    {
+        snprintf(buf, sizeof(buf), "game over = %d; pulou = %d; altura na morte %.2f (agora %.2f); queda %.2f s",
+                 (int)(g_Game.mode == GameMode::GAME_OVER), (int)g_DeathJumped, g_DeathY, g_Game.player.y,
+                 g_DeathTimeMax);
+        *why = buf;
+        return false;
+    }
+    return true;
+}
+
 // free_camera_collision (colisão da câmera livre, 2026-11-04): a câmera livre não atravessa o
 // cenário. O hook põe a câmera em 3 poses e o roteiro segura uma tecla em
 // cada uma: (A) na faixa 1, a 2 m de altura, olhando para um trem parado 15 m
@@ -3199,6 +3308,50 @@ static std::vector<AutotestScenario> BuildScenarios()
             s.steps.push_back(AutotestStep{t + JUMP_FREEZE_HOLD + 0.02f, GLFW_KEY_C, GLFW_RELEASE, NULL});
         }
         s.duration = t + JUMP_FREEZE_HOLD + 1.0f;
+        scenarios.push_back(s);
+    }
+
+    // lane_dodge: fotos de frente em LANE_FREEZES momentos das trocas de
+    // faixa (veja Hook_LaneDodge). Cada congelada: C, foto, C.
+    {
+        static const char* const LANE_LABELS[LANE_FREEZES] = {"left_start", "left_full", "left_end", "right_full"};
+        AutotestScenario s;
+        s.name        = "lane_dodge";
+        s.final_check = Check_lane_dodge;
+        s.setup       = SetupNoSpawn;
+        s.frame_hook  = Hook_LaneDodge;
+        s.steps.push_back(AutotestStep{LANE_PRESS_A, GLFW_KEY_A, GLFW_PRESS, NULL});
+        s.steps.push_back(AutotestStep{LANE_PRESS_A + 0.02f, GLFW_KEY_A, GLFW_RELEASE, NULL});
+        s.steps.push_back(AutotestStep{LANE_PRESS_D, GLFW_KEY_D, GLFW_PRESS, NULL});
+        s.steps.push_back(AutotestStep{LANE_PRESS_D + 0.02f, GLFW_KEY_D, GLFW_RELEASE, NULL});
+        for (int k = 0; k < LANE_FREEZES; ++k)
+        {
+            const float t = LANE_FREEZE_AT[k];
+            s.steps.push_back(AutotestStep{t, GLFW_KEY_C, GLFW_PRESS, NULL});
+            s.steps.push_back(AutotestStep{t + 0.02f, GLFW_KEY_C, GLFW_RELEASE, NULL});
+            s.steps.push_back(AutotestStep{t + 0.15f, 0, 0, LANE_LABELS[k]});
+            s.steps.push_back(AutotestStep{t + LANE_FREEZE_HOLD, GLFW_KEY_C, GLFW_PRESS, NULL});
+            s.steps.push_back(AutotestStep{t + LANE_FREEZE_HOLD + 0.02f, GLFW_KEY_C, GLFW_RELEASE, NULL});
+        }
+        std::stable_sort(s.steps.begin(), s.steps.end(),
+                         [](const AutotestStep& x, const AutotestStep& y) { return x.time < y.time; });
+        s.duration = LANE_FREEZE_AT[LANE_FREEZES - 1] + LANE_FREEZE_HOLD + 0.5f;
+        scenarios.push_back(s);
+    }
+
+    // death_animation: bate num trem no ar (veja Hook_DeathAnimation) e
+    // fotografa a queda: logo depois da batida, no meio, no chão e deitado.
+    {
+        AutotestScenario s;
+        s.name        = "death_animation";
+        s.final_check = Check_death_animation;
+        s.setup       = SetupNoSpawn;
+        s.frame_hook  = Hook_DeathAnimation;
+        s.steps.push_back(AutotestStep{1.08f, 0, 0, "hit"});
+        s.steps.push_back(AutotestStep{1.25f, 0, 0, "falling"});
+        s.steps.push_back(AutotestStep{1.45f, 0, 0, "ground"});
+        s.steps.push_back(AutotestStep{2.2f, 0, 0, "lying"});
+        s.duration = 2.4f;
         scenarios.push_back(s);
     }
 

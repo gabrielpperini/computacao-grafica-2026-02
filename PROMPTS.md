@@ -298,3 +298,45 @@ velocidade vertical, com avanço limitado, e tempo desde o pouso), com testes em
 usa o voo no ar e o amortecimento depois do pouso, com o pé mais baixo preso à base da caixa de colisão e
 misturas curtas com a corrida. Novo E2E `jump_animation` (6 fotos de lado ao longo do pulo, com uma barreira
 baixa sob o topo). `CLAUDE.md` e `data/FONTES.txt` atualizados.
+
+---
+
+## 2026-12-06 — Troca de faixa com a animação da KayKit
+
+**Ferramenta:** Claude Code (Claude Opus 5.5)
+
+**Prompt:**
+
+> Commit and begin item 2
+
+(Item 2 da lista anterior: usar "Dodge_Left"/"Dodge_Right" da KayKit na troca de faixa.)
+
+**Gerado:** `Rig_Medium_MovementAdvanced.glb` (KayKit, CC0, sem modificação) copiado para
+`data/kaykit/character-animations/`; `tools/extract_run_cycle.py` extrai o trecho 0–0.2 s de cada desvio
+(agacha, inclina e tomba para o lado) para `data/kaykit/dodge_left.txt` e `dodge_right.txt` (as outras
+tabelas saem idênticas). `LaneAnim` (`animation.h/.cpp`, com teste em `logic_tests`) dá uma inclinação em
+[-1, 1] que vai ao lado do movimento com velocidade limitada e volta a 0 depois da troca; `DrawPlayer()`
+amostra o desvio do lado certo nessa intensidade e mistura com a corrida (no ar, só o tronco e a cabeça).
+Novo E2E `lane_dodge` (4 fotos de frente). `CLAUDE.md` e `data/FONTES.txt` atualizados.
+
+---
+
+## 2026-12-06 — Queda no game over com a animação da KayKit
+
+**Ferramenta:** Claude Code (Claude Opus 5.5)
+
+**Prompt:**
+
+> Do item 3 first.
+
+(Item 3 da lista anterior: animação de game over com "Hit"/"Death" da KayKit; a troca de faixa do item 2
+ainda não estava commitada.)
+
+**Gerado:** `Rig_Medium_General.glb` (KayKit, CC0, sem modificação) copiado para
+`data/kaykit/character-animations/`; `tools/extract_run_cycle.py` extrai "Death_A" (0–0.6 s: jogado para trás,
+cai de costas) para `data/kaykit/death.txt`, com uma coluna a mais por quadro, o deslocamento do quadril para
+baixo e para trás (`clip N P dz`; o parser de `animation.cpp` aceita a coluna opcional, com teste em
+`logic_tests`). `DrawPlayer()` mostra a queda em GAME_OVER (`g_DeathTime`), saindo da pose em que estava;
+morto no ar, o desenho cai até o chão, e o corpo deitado nunca entra no chão. A janela de fim de jogo foi para o
+alto da tela, para a queda ficar visível embaixo dela. Novo E2E `death_animation` (bate num trem no ar).
+`CLAUDE.md` e `data/FONTES.txt` atualizados.

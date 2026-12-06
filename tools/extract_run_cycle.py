@@ -3,12 +3,15 @@
 
 Uso (na raiz do repositório):
     python tools/extract_run_cycle.py           # gera data/kaykit/run_cycle.txt,
-                                                # jump_air.txt e jump_land.txt
+                                                # jump_air.txt, jump_land.txt,
+                                                # dodge_left.txt, dodge_right.txt e death.txt
     python tools/extract_run_cycle.py --info    # mostra animações, ossos e orientação
 
 Entrada: data/kaykit/character-animations/Rig_Medium_MovementBasic.glb
 (KayKit Character Animations 1.1, Kay Lousberg, licença CC0; ver License.txt na
-mesma pasta). São usadas a corrida (CLIP) e trechos do pulo (JUMP_*).
+mesma pasta). São usadas a corrida (CLIP) e trechos do pulo (JUMP_*); de
+Rig_Medium_MovementAdvanced.glb, o desvio para os lados (DODGE_*); de Rig_Medium_General.glb, a queda do game over
+(DEATH_*).
 
 O jogo NÃO usa animação esquelética: o personagem (data/procedural/player.obj)
 é feito de partes rígidas articuladas (tronco, cabeça, braço, antebraço, coxa e
@@ -67,6 +70,28 @@ JUMP_AIR_SEGMENTS = [("Jump_Start", 0.25, 0.50, 0.30),  # impulso: estica e enco
 JUMP_LAND_FILE = os.path.join(ROOT, "data", "kaykit", "jump_land.txt")
 JUMP_LAND_FRAMES = 12
 JUMP_LAND_SEGMENT = ("Jump_Land", 0.15, 0.45)
+
+# Troca de faixa: Dodge_Left/Dodge_Right (Rig_Medium_MovementAdvanced.glb, mesmo
+# esqueleto) são um salto de lado de 0.4 s que não volta à pose inicial: agacha,
+# inclina para a frente e tomba para o lado do movimento (já completo em ~0.2 s).
+# Sai o trecho DODGE_T0..DODGE_T1, de repouso até o desvio completo; o jogo o
+# amostra pela intensidade da inclinação (0 = corrida, 1 = desvio completo).
+# O deslocamento lateral do quadril no clipe não é usado (o x do jogador faz isso).
+GLB_ADVANCED = os.path.join(ROOT, "data", "kaykit", "character-animations", "Rig_Medium_MovementAdvanced.glb")
+DODGE_FRAMES = 9
+DODGE_T0, DODGE_T1 = 0.0, 0.2
+DODGE_FILES = [("Dodge_Left", os.path.join(ROOT, "data", "kaykit", "dodge_left.txt")),
+               ("Dodge_Right", os.path.join(ROOT, "data", "kaykit", "dodge_right.txt"))]
+
+# Game over: Death_A (Rig_Medium_General.glb, mesmo esqueleto), 0.8 s: o
+# boneco é jogado para trás, cai de costas e fica deitado (parado depois de
+# ~0.5 s). Sai o trecho 0..DEATH_T1 com o deslocamento do quadril (para baixo e
+# para trás), que aqui É usado: o corpo inteiro cai.
+GLB_GENERAL = os.path.join(ROOT, "data", "kaykit", "character-animations", "Rig_Medium_General.glb")
+DEATH_CLIP = "Death_A"
+DEATH_FILE = os.path.join(ROOT, "data", "kaykit", "death.txt")
+DEATH_FRAMES = 16
+DEATH_T1 = 0.6
 PLAYER_HIP_Y = 0.75  # altura do quadril no nosso modelo (tools/gen_models.py)
 
 # Partes do nosso personagem: (nome em player.obj, osso, osso filho que dá a
@@ -363,11 +388,16 @@ def unwrap_rows(rows):
                 rows[k][p] = rows[k][p][:a] + (series[k],) + rows[k][p][a + 1:]
 
 
-def write_table(path, header_comments, tag, hip, rows):
+def write_table(path, header_comments, tag, hip, rows, hip_dz=None):
+    """hip_dz (opcional): deslocamento do quadril para a frente por quadro;
+    com ele o cabeçalho ganha "dz" e cada quadro começa com "dy dz"."""
     lines = ["# " + c for c in header_comments]
-    lines += ["%s %d %d" % (tag, len(rows), len(PARTS)), " ".join(p[0] for p in PARTS)]
+    lines += ["%s %d %d%s" % (tag, len(rows), len(PARTS), " dz" if hip_dz is not None else ""),
+              " ".join(p[0] for p in PARTS)]
     for k in range(len(rows)):
         vals = ["%.5f" % hip[k]]
+        if hip_dz is not None:
+            vals.append("%.5f" % hip_dz[k])
         for x, y, z in rows[k]:
             vals += ["%.5f" % x, "%.5f" % y, "%.5f" % z]
         lines.append(" ".join(vals))
@@ -434,6 +464,51 @@ def extract_jump(rig, g_rest):
                 "clip", [0.0] * len(rows), rows)
 
 
+def extract_dodge():
+    js, binary = load_glb(GLB_ADVANCED)
+    rig = Rig(js, binary)
+    g_rest = rig.globals(rig.rest_trs())
+    for name, path in DODGE_FILES:
+        clip = rig.clip(name)
+        rows = [pose_angles(rig, g_rest, clip, DODGE_T0 + (DODGE_T1 - DODGE_T0) * k / (DODGE_FRAMES - 1))[0]
+                for k in range(DODGE_FRAMES)]
+        unwrap_rows(rows)
+        write_table(path, [
+            "Troca de faixa extraida de KayKit Character Animations 1.1 (Kay Lousberg, CC0),",
+            "%s %.2f-%.2f s de Rig_Medium_MovementAdvanced.glb, por tools/extract_run_cycle.py" % (
+                name, DODGE_T0, DODGE_T1),
+            ADJUST_NOTE,
+            "Por quadro: dy (sempre 0: o jogo prende o pe mais baixo no chao) e, por parte,",
+            "angulos x y z (rad), R = Rz*Ry*Rx, relativos a parte-mae. Clipe NAO ciclico:",
+            "o quadro 0 e o repouso e o ultimo e o desvio completo."],
+            "clip", [0.0] * len(rows), rows)
+
+
+def extract_death():
+    js, binary = load_glb(GLB_GENERAL)
+    rig = Rig(js, binary)
+    g_rest = rig.globals(rig.rest_trs())
+    hips = rig.by_name["hips"]
+    rest = g_rest[hips][0]
+    scale = PLAYER_HIP_Y / rest[1]  # metros do rig -> metros do nosso modelo
+    clip = rig.clip(DEATH_CLIP)
+    rows, dy, dz = [], [], []
+    for k in range(DEATH_FRAMES):
+        angles, g = pose_angles(rig, g_rest, clip, DEATH_T1 * k / (DEATH_FRAMES - 1))
+        rows.append(angles)
+        dy.append((g[hips][0][1] - rest[1]) * scale)
+        dz.append((g[hips][0][2] - rest[2]) * scale)
+    unwrap_rows(rows)
+    write_table(DEATH_FILE, [
+        "Game over extraido de KayKit Character Animations 1.1 (Kay Lousberg, CC0),",
+        "%s 0-%.2f s de Rig_Medium_General.glb, por tools/extract_run_cycle.py" % (DEATH_CLIP, DEATH_T1),
+        ADJUST_NOTE,
+        "Por quadro: dy e dz do quadril (m do nosso modelo, em relacao ao repouso; +z = frente)",
+        "e, por parte, angulos x y z (rad), R = Rz*Ry*Rx, relativos a parte-mae.",
+        "Clipe NAO ciclico: o ultimo quadro e o personagem deitado."],
+        "clip", dy, rows, dz)
+
+
 def main():
     js, binary = load_glb(GLB)
     rig = Rig(js, binary)
@@ -443,6 +518,8 @@ def main():
     g_rest = rig.globals(rig.rest_trs())
     extract_run(rig, g_rest)
     extract_jump(rig, g_rest)
+    extract_dodge()
+    extract_death()
 
 
 if __name__ == "__main__":

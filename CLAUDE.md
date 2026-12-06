@@ -281,7 +281,7 @@ no jogador, Enter inicia sem pular, P e ESC saem da câmera livre direto para a 
 e que obstáculos, moedas, power-ups, partículas e segmentos da pista ficam em contagens limitadas; leva ~30 s,
 dentro do timeout de 60 s do `run_e2e.sh`); da Tarefa 7.1b, `gui_small_window` (o hook redimensiona a
 janela para 640x400 com a tela "Controles" — "Voltar" inteiro, sem "Jogar"/"Sair" — e para 480x270 no menu: "Jogar" clicável),
-`jump_animation` (congela o pulo em 6 momentos — decolagem, subida, topo sobre uma barreira baixa posta pelo hook, descida, perto do chão e amortecimento — e fotografa de lado; confere as fases do voo crescendo, o pouso e que o jogador não morre), `run_animation` (congela a corrida em 4 momentos do ciclo e fotografa de lado; confere que todas as fotos são com o jogador no chão e que ele andou entre elas), `roll_animation` (congela a cambalhota em 5 momentos com a câmera livre e fotografa de lado; na 3ª foto, de frente, ela passa sob uma barreira alta posta pelo hook; confere que as fotos caem dentro do rolamento, com a fase avançando, e que o jogador não morre), `player_model` (câmera livre de frente, 3/4, lado e costas — de cima e na altura da cabeça — do personagem; uma foto por pose), `visual_audit` (câmera livre posta pelo hook com `g_FreeCamera.StartAt()` em 18 poses rasantes —
+`death_animation` (o hook põe um trem à frente e pula ~0.15 s antes de bater: morre no ar; fotos da queda com a janela de fim de jogo no alto; confere a morte no ar e o relógio da queda), `lane_dodge` (congela as trocas de faixa em 4 momentos — começo do desvio, desvio completo, voltando à corrida e desvio completo para o outro lado — e fotografa de frente; confere a inclinação em cada foto), `jump_animation` (congela o pulo em 6 momentos — decolagem, subida, topo sobre uma barreira baixa posta pelo hook, descida, perto do chão e amortecimento — e fotografa de lado; confere as fases do voo crescendo, o pouso e que o jogador não morre), `run_animation` (congela a corrida em 4 momentos do ciclo e fotografa de lado; confere que todas as fotos são com o jogador no chão e que ele andou entre elas), `roll_animation` (congela a cambalhota em 5 momentos com a câmera livre e fotografa de lado; na 3ª foto, de frente, ela passa sob uma barreira alta posta pelo hook; confere que as fotos caem dentro do rolamento, com a fase avançando, e que o jogador não morre), `player_model` (câmera livre de frente, 3/4, lado e costas — de cima e na altura da cabeça — do personagem; uma foto por pose), `visual_audit` (câmera livre posta pelo hook com `g_FreeCamera.StartAt()` em 18 poses rasantes —
 trilhos, borda do leito, rampa, barreira, teto do trem, portal, chão e parede do túnel, prédios e
 terreno numa curva, portal de saída e, da revisão final, topo e ponta do muro de pedra, fachada de
 tijolo, vão muro/prédio e abóbada de pedra —, levando `g_Game.player.s` junto; uma foto por pose para inspeção)
@@ -328,7 +328,7 @@ executável `main` (não do `logic_tests`); no `Makefile.macOS` estão na mesma 
 | `src/camera.cpp` | câmera em 3ª pessoa e câmera livre | não |
 | `src/scenery.cpp` | prédios (Kenney e de tijolo), postes, luzes (escolha + fade), túneis visíveis, faixas de chão/trilhos/muros de pedra | não |
 | `src/particles.cpp` | pool de partículas (extra obrigatório) | não |
-| `src/animation.cpp` | animações por quadros-chave (`RunCycle`: lê `data/kaykit/run_cycle.txt`, `jump_air.txt`, `jump_land.txt` e interpola; `JumpAnim`: fase do voo e pouso) | não |
+| `src/animation.cpp` | animações por quadros-chave (`RunCycle`: lê `data/kaykit/run_cycle.txt`, `jump_air.txt`, `jump_land.txt`, `dodge_left.txt`, `dodge_right.txt`, `death.txt` e interpola; `JumpAnim`: fase do voo e pouso; `LaneAnim`: inclinação da troca de faixa) | não |
 | `src/main.cpp` | janela, shaders, texturas, VAOs, desenho, callbacks, GUI (ImGui) | sim |
 | `src/autotest.cpp` | harness E2E (`--autotest`) | sim |
 | `src/shader_vertex.glsl`, `src/shader_fragment.glsl` | Blinn-Phong (Phong e Gouraud), UV, névoa | sim |
@@ -609,7 +609,18 @@ envia os uniforms (o `tint` multiplica o Kd do material: tons dos prédios) e ch
   túnel e o rolamento no ar não fazem a pose saltar); o pouso toca por `JUMP_LAND_TIME` (0.25 s). `JumpAnim`
   (`g_JumpAnim`, avançado só em PLAYING) guarda decolagem/pouso. No ar e no pouso, o pé mais baixo da pose fica
   na base da caixa de colisão (cinemática direta das coxas/canelas em `DrawPlayer`); as trocas corrida → voo →
-  pouso → corrida são misturas curtas (`JUMP_*_BLEND`, `MixAngles`). Rolando, faz uma
+  pouso → corrida são misturas curtas (`JUMP_*_BLEND`, `MixAngles`). **Troca de faixa**: "Dodge_Left"/"Dodge_Right"
+  (`Rig_Medium_MovementAdvanced.glb`, 0–0.2 s: agacha, inclina e tomba para o lado) viram `dodge_left.txt`/
+  `dodge_right.txt`; `LaneAnim` (`g_LaneAnim`) leva a inclinação a ±1 enquanto o jogador anda para a faixa alvo e
+  de volta a 0 depois, a no máximo `LANE_LEAN_RATE` (10/s; trocar de lado no meio passa por 0); o clipe do lado é
+  amostrado em |inclinação| e misturado com a corrida por ela (pé mais baixo no chão). O modelo é girado 180°, então
+  x menor na pista = esquerda do personagem = `Dodge_Left`. No ar e no pouso só o tronco e a cabeça tombam.
+  **Game over**: "Death_A" (`Rig_Medium_General.glb`, 0–0.6 s: é jogado para trás e cai de costas) vira `death.txt`,
+  com uma coluna a mais por quadro (cabeçalho `clip N P dz`: deslocamento do quadril para baixo e para trás, usado no
+  desenho: o corpo cai de verdade). `g_DeathTime` conta só em GAME_OVER; nos primeiros `DEATH_BLEND_TIME` s sai da
+  pose em que estava (cambalhota inclusive); morto no ar, o desenho cai até `Game::GroundHeight()` com a gravidade
+  (a lógica continua congelada); o corpo deitado nunca entra no chão (cantos das AABBs das partes). A janela de fim
+  de jogo fica no alto da tela (`GuiBeginCentered(..., top_margin)`) para a queda aparecer embaixo dela. Rolando, faz uma
   cambalhota: encolhe (`TUCK_POSE`), gira 360° para a frente e estica de volta ao longo de `ROLL_DURATION`,
   em torno do centro da "bola" a `ROLL_RADIUS` (0.54 m) do chão, sem mudar de tamanho: a pose encolhida
   cabe num círculo de ~0.54 m (calculado sobre os vértices), então a bola passa sob a barreira alta (vão de
@@ -691,7 +702,7 @@ altura da janela, 600 px = 1x, entre 0.5x e 2x — abaixo de 300 px as janelas c
 nunca passam da tela (Tarefa 7.1b), e desenha conforme `g_Game.mode`: `MENU` → título "RAIL
 RUSH", "Jogar", "Controles" (troca o menu por uma tela só com a lista e "Voltar"; `Esc` também volta — assim "Sair" nunca fica logo abaixo da lista), "Sair"; `PLAYING` → HUD
 transparente no canto superior esquerdo; `PAUSED` → HUD + "Continuar", "Reiniciar", "Menu";
-`FREE_CAMERA` → aviso no topo; `GAME_OVER` → pontos, moedas, distância, "Jogar de novo", "Menu").
+`FREE_CAMERA` → aviso no topo; `GAME_OVER` → pontos, moedas, distância, "Jogar de novo", "Menu", numa janela no alto da tela).
 A cena continua sendo desenhada atrás (escurecida) e congelada. O jogo abre em `MENU` (`main()`
 põe `g_Game.mode = MENU` fora do autotest; `Game()`/`Reset()` continuam deixando `PLAYING`).
 **Cada corrida nova tem semente nova** (revisão final, item 1): fora do autotest, `RestartRun()` (usado por

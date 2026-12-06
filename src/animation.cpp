@@ -35,6 +35,7 @@ bool RunCycle::Parse(std::istream& in, std::string* error)
     *this = RunCycle();
     std::string line, tag;
     int frames = 0, parts = 0;
+    bool has_dz = false;
     if (!NextDataLine(in, &line))
     {
         *error = "arquivo vazio";
@@ -45,8 +46,18 @@ bool RunCycle::Parse(std::istream& in, std::string* error)
         if (!(header >> tag >> frames >> parts) || (tag != "run_cycle" && tag != "clip")
             || frames < 2 || parts < 1)
         {
-            *error = "cabecalho invalido (esperado: run_cycle|clip <quadros> <partes>)";
+            *error = "cabecalho invalido (esperado: run_cycle|clip <quadros> <partes> [dz])";
             return false;
+        }
+        std::string extra;
+        if (header >> extra)
+        {
+            if (extra != "dz")
+            {
+                *error = "cabecalho invalido: depois das partes so pode vir \"dz\"";
+                return false;
+            }
+            has_dz = true;
         }
     }
     std::vector<std::string> names;
@@ -66,7 +77,7 @@ bool RunCycle::Parse(std::istream& in, std::string* error)
             return false;
         }
     }
-    std::vector<float> hip(frames);
+    std::vector<float> hip(frames), hip_z(frames, 0.0f);
     std::vector<JointAngles> angles(frames * parts);
     for (int f = 0; f < frames; ++f)
     {
@@ -79,6 +90,11 @@ bool RunCycle::Parse(std::istream& in, std::string* error)
         if (!(vs >> hip[f]))
         {
             *error = "quadro sem a altura do quadril";
+            return false;
+        }
+        if (has_dz && !(vs >> hip_z[f]))
+        {
+            *error = "quadro sem o dz do quadril";
             return false;
         }
         for (int p = 0; p < parts; ++p)
@@ -94,7 +110,9 @@ bool RunCycle::Parse(std::istream& in, std::string* error)
     frames_ = frames;
     parts_ = parts;
     names_.swap(names);
+    has_dz_ = has_dz;
     hip_dy_.swap(hip);
+    hip_dz_.swap(hip_z);
     angles_.swap(angles);
     return true;
 }
@@ -124,9 +142,13 @@ int RunCycle::FindPart(const std::string& name) const
     return -1;
 }
 
-void RunCycle::SampleClamped(float t, std::vector<JointAngles>* out) const
+void RunCycle::SampleClamped(float t, std::vector<JointAngles>* out, float* hip_dy, float* hip_dz) const
 {
     out->assign(parts_, JointAngles{0.0f, 0.0f, 0.0f});
+    if (hip_dy != NULL)
+        *hip_dy = 0.0f;
+    if (hip_dz != NULL)
+        *hip_dz = 0.0f;
     if (frames_ == 0)
         return;
     if (!(t > 0.0f))  // também NaN
@@ -140,6 +162,10 @@ void RunCycle::SampleClamped(float t, std::vector<JointAngles>* out) const
     const float f = pos - (float)k0;
     for (int p = 0; p < parts_; ++p)
         (*out)[p] = MixAngles(angles_[k0 * parts_ + p], angles_[(k0 + 1) * parts_ + p], f);
+    if (hip_dy != NULL)
+        *hip_dy = hip_dy_[k0] + (hip_dy_[k0 + 1] - hip_dy_[k0]) * f;
+    if (hip_dz != NULL)
+        *hip_dz = hip_dz_[k0] + (hip_dz_[k0 + 1] - hip_dz_[k0]) * f;
 }
 
 void RunCycle::Sample(float cycles, std::vector<JointAngles>* out, float* hip_dy) const
@@ -184,6 +210,17 @@ float JumpAirPhase(float vy, float v0)
         return 0.5f;
     const float u = (v0 - vy) / (2.0f * v0);
     return u < 0.0f ? 0.0f : (u > 1.0f ? 1.0f : u);
+}
+
+void LaneAnim::Step(float x, float target_x, float dt)
+{
+    const float diff = target_x - x;
+    const float target = diff > 1e-4f ? 1.0f : (diff < -1e-4f ? -1.0f : 0.0f);
+    const float step = LANE_LEAN_RATE * (dt > 0.0f ? dt : 0.0f);
+    if (lean < target)
+        lean = std::min(target, lean + step);
+    else if (lean > target)
+        lean = std::max(target, lean - step);
 }
 
 void JumpAnim::Step(bool grounded, float vy, float dt, float jump_velocity, float land_duration)

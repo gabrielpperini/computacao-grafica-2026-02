@@ -10,7 +10,12 @@
 //   - run_cycle.txt ("Running_A", cabeçalho run_cycle): ciclo fechado (depois
 //     do último quadro vem o primeiro), amostrado com Sample();
 //   - jump_air.txt e jump_land.txt (trechos de Jump_Start/Idle/Land,
-//     cabeçalho clip): trechos com começo e fim, amostrados com SampleClamped().
+//     cabeçalho clip): trechos com começo e fim, amostrados com SampleClamped();
+//   - dodge_left.txt e dodge_right.txt (trechos de Dodge_Left/Right, clip):
+//     da corrida ao desvio completo para cada lado, na troca de faixa;
+//   - death.txt (trecho de Death_A, clip com "dz"): a queda do game over. Com
+//     "dz" no fim do cabeçalho, cada quadro traz também o deslocamento do
+//     quadril para a frente (depois do dy).
 // Nos dois casos a interpolação entre quadros é linear.
 
 #include <istream>
@@ -25,7 +30,7 @@ struct JointAngles
 class RunCycle
 {
 public:
-    RunCycle() : frames_(0), parts_(0) {}
+    RunCycle() : frames_(0), parts_(0), has_dz_(false) {}
 
     // Lê a tabela (linhas iniciadas por '#' são comentários). Em caso de erro
     // devolve false, preenche *error e deixa o ciclo vazio.
@@ -40,8 +45,10 @@ public:
     int FindPart(const std::string& name) const;
 
     // Trecho não cíclico: t em [0, 1] vai do primeiro ao último quadro (fora
-    // disso, fica no quadro da ponta; NaN = primeiro quadro). Sem hip_dy.
-    void SampleClamped(float t, std::vector<JointAngles>* out) const;
+    // disso, fica no quadro da ponta; NaN = primeiro quadro). hip_dy e hip_dz
+    // (se não forem NULL) recebem o deslocamento do quadril (0 sem a coluna).
+    void SampleClamped(float t, std::vector<JointAngles>* out, float* hip_dy = NULL,
+                       float* hip_dz = NULL) const;
 
     // Amostra o ciclo em 'cycles' voltas (qualquer real: só a parte
     // fracionária importa). out recebe PartCount() ângulos; hip_dy (se não
@@ -53,7 +60,9 @@ private:
     int frames_;
     int parts_;
     std::vector<std::string> names_;
+    bool has_dz_;
     std::vector<float> hip_dy_;        // [quadro]
+    std::vector<float> hip_dz_;        // [quadro] (zeros sem a coluna dz)
     std::vector<JointAngles> angles_;  // [quadro * parts_ + parte]
 };
 
@@ -92,6 +101,24 @@ struct JumpAnim
     // velocidade do pulo comum, usada como v0 quando ele sai do chão sem
     // subir (cai de um teto). O amortecimento dura land_duration segundos.
     void Step(bool grounded, float vy, float dt, float jump_velocity, float land_duration);
+};
+
+// Troca de faixa: inclinação do desvio, em [-1, 1] (< 0 = indo para x menor,
+// > 0 = para x maior; 0 = corrida). Enquanto o jogador anda para a faixa alvo
+// ela vai para -1 ou +1, e depois volta a 0, sempre a no máximo
+// LANE_LEAN_RATE por segundo: começa e termina sem tranco, e trocar de lado no
+// meio do caminho passa por 0 em vez de saltar.
+const float LANE_LEAN_RATE = 10.0f;
+
+struct LaneAnim
+{
+    float lean;
+
+    LaneAnim() : lean(0.0f) {}
+
+    // Uma vez por quadro de jogo (só quando o jogo anda), com a posição
+    // lateral atual e a da faixa alvo.
+    void Step(float x, float target_x, float dt);
 };
 
 #endif // ANIMATION_H

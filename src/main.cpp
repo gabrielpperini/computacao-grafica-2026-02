@@ -319,6 +319,24 @@ RunCycle g_RunCycle;
 RunCycle g_JumpAir;
 RunCycle g_JumpLand;
 JumpAnim g_JumpAnim;
+// Troca de faixa (Dodge_Left/Right da KayKit, de Rig_Medium_MovementAdvanced):
+// g_LaneAnim.lean (-1..1, veja LaneAnim) escolhe o lado e diz quanto do desvio
+// mostrar: o clipe é amostrado em |lean| e misturado com a corrida pelo mesmo
+// tanto. No chão vale para o corpo todo (pé mais baixo no chão); no ar e no
+// amortecimento do pouso, só o tronco e a cabeça tombam para o lado.
+RunCycle g_DodgeLeft;
+RunCycle g_DodgeRight;
+LaneAnim g_LaneAnim;
+// Game over (Death_A da KayKit, de Rig_Medium_General): o personagem é jogado
+// para trás e cai de costas em DEATH_DURATION s, com o quadril descendo e indo
+// para trás (dy/dz da tabela). g_DeathTime conta só em GAME_OVER (zera fora
+// dele). Nos primeiros DEATH_BLEND_TIME s sai da pose em que estava (correndo,
+// no ar, rolando); se morreu no ar, cai até o apoio com a gravidade. O corpo
+// nunca fica abaixo do chão (cantos das AABBs das partes).
+RunCycle g_Death;
+float g_DeathTime = 0.0f;
+const float DEATH_DURATION   = 0.6f;
+const float DEATH_BLEND_TIME = 0.15f;
 const float JUMP_LAND_TIME       = 0.25f; // s de amortecimento depois de pousar
 const float JUMP_TAKEOFF_BLEND   = 0.15f; // fração do voo para sair da corrida
 const float JUMP_LAND_BLEND_IN   = 0.25f; // fração do pouso para sair da pose do voo
@@ -698,7 +716,10 @@ int main(int argc, char* argv[])
         std::string error;
         if (!g_RunCycle.LoadFile("../../data/kaykit/run_cycle.txt", &error)
             || !g_JumpAir.LoadFile("../../data/kaykit/jump_air.txt", &error)
-            || !g_JumpLand.LoadFile("../../data/kaykit/jump_land.txt", &error))
+            || !g_JumpLand.LoadFile("../../data/kaykit/jump_land.txt", &error)
+            || !g_DodgeLeft.LoadFile("../../data/kaykit/dodge_left.txt", &error)
+            || !g_DodgeRight.LoadFile("../../data/kaykit/dodge_right.txt", &error)
+            || !g_Death.LoadFile("../../data/kaykit/death.txt", &error))
             throw std::runtime_error("Animacao do personagem: " + error);
     }
     // Trem: três carros de metrô (cabine da frente, meio, cabine de trás).
@@ -851,7 +872,9 @@ int main(int argc, char* argv[])
             g_RunPhase = std::fmod(g_RunPhase + RUN_CYCLE_PER_METER * g_Game.player.speed * dt,
                                    6.2831853f);
             g_JumpAnim.Step(g_Game.player.grounded, g_Game.player.vy, dt, JUMP_VELOCITY, JUMP_LAND_TIME);
+            g_LaneAnim.Step(g_Game.player.x, g_Game.player.lane * LANE_WIDTH, dt);
         }
+        g_DeathTime = g_Game.mode == GameMode::GAME_OVER ? g_DeathTime + dt : 0.0f;
 
         const Player& player = g_Game.player;
         TrackFrame player_frame = g_Game.track.FrameAt(player.s);
@@ -1311,6 +1334,8 @@ static float SmoothStep01(float e0, float e1, float x)
 // canela = coxa * T(joelho) * R * T(-joelho) -> PopMatrix.
 // No chão: ciclo de corrida da KayKit (g_RunCycle). No ar e no pouso: pulo da
 // KayKit (g_JumpAir, g_JumpLand), com o pé mais baixo preso ao chão da caixa.
+// Trocando de faixa: desvio da KayKit (g_DodgeLeft/Right) por cima. No game
+// over: queda da KayKit (g_Death).
 // Rolando, o corpo inteiro faz uma cambalhota (veja ROLL_*).
 void DrawPlayer(const Player& player, const TrackFrame& frame)
 {
@@ -1330,12 +1355,19 @@ void DrawPlayer(const Player& player, const TrackFrame& frame)
         mx = glm::max(mx, obj[i]->bbox_max);
     }
 
-    // Fase da cambalhota: tuck = quanto está encolhido (0..1), spin = giro.
+    // Game over: quanto da queda mostrar (0 = pose de antes, 1 = a da tabela).
+    const bool dead = g_Game.mode == GameMode::GAME_OVER;
+    const float death_w = dead ? SmoothStep01(0.0f, DEATH_BLEND_TIME, g_DeathTime) : 0.0f;
+
+    // Fase da cambalhota: tuck = quanto está encolhido (0..1), spin = giro
+    // (os dois somem na queda do game over).
     const bool rolling = player.roll_timer > 0.0f;
     const float phase = rolling ? 1.0f - player.roll_timer / ROLL_DURATION : 0.0f;
-    const float tuck = rolling ? SmoothStep01(0.0f, ROLL_TUCK_IN, phase)
-                                 * (1.0f - SmoothStep01(ROLL_TUCK_OUT, 1.0f, phase)) : 0.0f;
-    const float spin = rolling ? 6.2831853f * SmoothStep01(ROLL_SPIN_START, ROLL_SPIN_END, phase) : 0.0f;
+    const float tuck = (rolling ? SmoothStep01(0.0f, ROLL_TUCK_IN, phase)
+                                  * (1.0f - SmoothStep01(ROLL_TUCK_OUT, 1.0f, phase)) : 0.0f)
+                     * (1.0f - death_w);
+    const float spin = (rolling ? 6.2831853f * SmoothStep01(ROLL_SPIN_START, ROLL_SPIN_END, phase) : 0.0f)
+                     * (1.0f - death_w);
 
     // Pivôs (coordenadas do modelo).
     glm::vec3 pivot[PART_COUNT];
@@ -1353,6 +1385,7 @@ void DrawPlayer(const Player& player, const TrackFrame& frame)
 
     // Tabela de nomes -> índices de cada animação, resolvida uma vez.
     static int run_index[PART_COUNT], air_index[PART_COUNT], land_index[PART_COUNT];
+    static int dodge_l_index[PART_COUNT], dodge_r_index[PART_COUNT], death_index[PART_COUNT];
     static bool resolved = false;
     if (!resolved)
     {
@@ -1361,6 +1394,9 @@ void DrawPlayer(const Player& player, const TrackFrame& frame)
             run_index[i] = g_RunCycle.FindPart(PARTS[i]);
             air_index[i] = g_JumpAir.FindPart(PARTS[i]);
             land_index[i] = g_JumpLand.FindPart(PARTS[i]);
+            dodge_l_index[i] = g_DodgeLeft.FindPart(PARTS[i]);
+            dodge_r_index[i] = g_DodgeRight.FindPart(PARTS[i]);
+            death_index[i] = g_Death.FindPart(PARTS[i]);
         }
         resolved = true;
     }
@@ -1387,6 +1423,32 @@ void DrawPlayer(const Player& player, const TrackFrame& frame)
                 lo = std::min(lo, p.y);
             }
         }
+        return lo;
+    };
+    // Altura do ponto mais baixo do corpo inteiro numa pose (cantos das AABBs
+    // de todas as partes levados pela hierarquia; um pouco acima do real
+    // quando a parte está girada, nunca abaixo).
+    auto lowest_point = [&](const JointAngles* a) {
+        const glm::mat4 torso = RotateAbout(Matrix_Identity(), pivot[TORSO], a[TORSO]);
+        glm::mat4 m[PART_COUNT];
+        m[TORSO] = torso;
+        m[HEAD] = RotateAbout(torso, pivot[HEAD], a[HEAD]);
+        const int chain[4][2] = {{ARM_L, FORE_L}, {ARM_R, FORE_R}, {LEG_L, SHIN_L}, {LEG_R, SHIN_R}};
+        for (int n = 0; n < 4; ++n)
+        {
+            m[chain[n][0]] = RotateAbout(torso, pivot[chain[n][0]], a[chain[n][0]]);
+            m[chain[n][1]] = RotateAbout(m[chain[n][0]], pivot[chain[n][1]], a[chain[n][1]]);
+        }
+        float lo = std::numeric_limits<float>::max();
+        for (int i = 0; i < PART_COUNT; ++i)
+            for (int c = 0; c < 8; ++c)
+            {
+                const SceneObject& o = *obj[i];
+                const glm::vec4 p = m[i] * glm::vec4((c & 1) ? o.bbox_max.x : o.bbox_min.x,
+                                                     (c & 2) ? o.bbox_max.y : o.bbox_min.y,
+                                                     (c & 4) ? o.bbox_max.z : o.bbox_min.z, 1.0f);
+                lo = std::min(lo, p.y);
+            }
         return lo;
     };
     // Sobe/desce do corpo que põe o pé mais baixo da pose no chão (base do modelo).
@@ -1434,6 +1496,39 @@ void DrawPlayer(const Player& player, const TrackFrame& frame)
         mix_pose(angle, land, 1.0f - w);
         hip_dy = land_dy + (hip_dy - land_dy) * (1.0f - w);
     }
+    // Troca de faixa: desvio da KayKit por cima do que veio acima. O modelo é
+    // girado 180 graus (PLAYER_MODEL_YAW): a esquerda dele (+X do modelo) fica
+    // em x menor na pista, então lean < 0 é o Dodge_Left.
+    const float lean = g_LaneAnim.lean;
+    if (lean != 0.0f)
+    {
+        const float amount = std::fabs(lean);
+        JointAngles dodge[PART_COUNT];
+        if (lean < 0.0f)
+        {
+            g_DodgeLeft.SampleClamped(amount, &sample);
+            pose_from(sample, dodge_l_index, dodge);
+        }
+        else
+        {
+            g_DodgeRight.SampleClamped(amount, &sample);
+            pose_from(sample, dodge_r_index, dodge);
+        }
+        const float w = SmoothStep01(0.0f, 1.0f, amount);
+        if (player.grounded && g_JumpAnim.land_time < 0.0f)
+        {
+            const float dodge_dy = feet_on_ground(dodge);
+            mix_pose(dodge, angle, w);
+            for (int i = 0; i < PART_COUNT; ++i)
+                angle[i] = dodge[i];
+            hip_dy += (dodge_dy - hip_dy) * w;
+        }
+        else
+        {
+            angle[TORSO] = MixAngles(angle[TORSO], dodge[TORSO], w);
+            angle[HEAD] = MixAngles(angle[HEAD], dodge[HEAD], w);
+        }
+    }
     // Pose encolhida (a mais fechada que o modelo permite): coxas junto ao
     // peito, joelhos bem dobrados, braços esticados à frente das pernas e
     // queixo no peito (só em X). Mistura pelo tuck, também o sobe e desce.
@@ -1447,6 +1542,26 @@ void DrawPlayer(const Player& player, const TrackFrame& frame)
     }
     hip_dy -= hip_dy * tuck;
 
+    // Game over: queda da KayKit por cima de tudo, com o quadril descendo e
+    // indo para trás; o corpo deitado não entra no chão.
+    float hip_dz = 0.0f;
+    float body_y = player.y;
+    if (dead)
+    {
+        JointAngles death[PART_COUNT];
+        float death_dy = 0.0f, death_dz = 0.0f;
+        g_Death.SampleClamped(g_DeathTime / DEATH_DURATION, &sample, &death_dy, &death_dz);
+        pose_from(sample, death_index, death);
+        death_dy = std::max(death_dy, mn.y - lowest_point(death));
+        mix_pose(death, angle, death_w);
+        for (int i = 0; i < PART_COUNT; ++i)
+            angle[i] = death[i];
+        hip_dy += (death_dy - hip_dy) * death_w;
+        hip_dz = death_dz * death_w;
+        // Morreu no ar: cai até o apoio sob ele.
+        body_y = std::max(g_Game.GroundHeight(), player.y - 0.5f * GRAVITY * g_DeathTime * g_DeathTime);
+    }
+
     // Em pé: altura PLAYER_HEIGHT com os pés em y = 0. Encolhido: pivô no
     // centro da "bola", a ROLL_RADIUS do chão; o giro (R_x positivo = o alto
     // vai para a frente, +Z do modelo) é em torno dele. A escala é sempre a
@@ -1455,10 +1570,10 @@ void DrawPlayer(const Player& player, const TrackFrame& frame)
     const float cx = 0.5f * (mn.x + mx.x);
     const float cy = mn.y + (ROLL_CENTER_Y - mn.y) * tuck;
     const float cz = 0.5f * (mn.z + mx.z) + (ROLL_CENTER_Z - 0.5f * (mn.z + mx.z)) * tuck;
-    const glm::mat4 body = TrackPlacement(frame, player.x, player.y + ROLL_RADIUS * tuck, PLAYER_MODEL_YAW)
+    const glm::mat4 body = TrackPlacement(frame, player.x, body_y + ROLL_RADIUS * tuck, PLAYER_MODEL_YAW)
                          * Matrix_Rotate_X(spin)
                          * Matrix_Scale(k, k, k)
-                         * Matrix_Translate(-cx, -cy + hip_dy, -cz);
+                         * Matrix_Translate(-cx, -cy + hip_dy, -cz + hip_dz);
 
     glm::mat4 model = RotateAbout(body, pivot[TORSO], angle[TORSO]);
     DrawObject(PARTS[TORSO], model, PLAYER, g_Tex.atlas, UV_OBJ);
@@ -1972,6 +2087,7 @@ void RestartRun()
         g_Game.Reseed(NextRunSeed());
     g_Particles.Clear();
     g_JumpAnim = JumpAnim();
+    g_LaneAnim = LaneAnim();
     g_Camera.Snap(g_Game.track, g_Game.player.s, g_Game.player.x,
                   g_Game.track.IsTunnelAt(g_Game.player.s), g_Game.CameraTargetHeight());
     g_TunnelDimming = g_Game.track.IsTunnelAt(g_Game.player.s - g_Camera.Back()) ? 1.0f : 0.0f;
@@ -2190,13 +2306,20 @@ static void GuiTitle(const char* text, const ImVec4& color, float size_factor)
 // mínima de 'min_width_em' vezes o tamanho da fonte. Nunca passa do tamanho da
 // tela (Tarefa 7.1b): se o conteúdo não couber mesmo com a escala mínima da GUI
 // (janela muito baixa), aparece uma barra de rolagem (e a roda do mouse rola).
-static void GuiBeginCentered(const char* id, float min_width_em)
+// top_margin >= 0 (fração da altura da tela): centralizada só na horizontal,
+// com o topo a essa distância do alto da tela (fim de jogo: o personagem
+// caindo fica visível embaixo dela).
+static void GuiBeginCentered(const char* id, float min_width_em, float top_margin = -1.0f)
 {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + 0.5f * vp->Size.x, vp->Pos.y + 0.5f * vp->Size.y),
-                            ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    if (top_margin >= 0.0f)
+        ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + 0.5f * vp->Size.x, vp->Pos.y + top_margin * vp->Size.y),
+                                ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+    else
+        ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + 0.5f * vp->Size.x, vp->Pos.y + 0.5f * vp->Size.y),
+                                ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(min_width_em * ImGui::GetFontSize(), vp->Size.x), 0.0f),
-                                        ImVec2(vp->Size.x, vp->Size.y));
+                                        ImVec2(vp->Size.x, vp->Size.y * (1.0f - std::max(top_margin, 0.0f))));
     ImGui::Begin(id, NULL, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                            ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize |
                            ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
@@ -2299,7 +2422,8 @@ static void Gui_Pause()
 static void Gui_GameOver()
 {
     GuiDimBackground();
-    GuiBeginCentered("##fim", 16.0f);
+    // No alto da tela: embaixo dela o personagem cai (Death_A, veja g_Death).
+    GuiBeginCentered("##fim", 16.0f, 0.03f);
     GuiTitle("GAME OVER", GUI_DANGER, 2.6f);
     ImGui::Spacing();
     if (ImGui::BeginTable("placar", 2, ImGuiTableFlags_SizingStretchSame))

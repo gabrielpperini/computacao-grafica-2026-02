@@ -4760,6 +4760,75 @@ static void Test_JumpAnimPhases()
     assert(roll.u == 1.0f);
 }
 
+// Inclinação da troca de faixa: vai ao lado do movimento com velocidade
+// limitada, segura enquanto anda, volta a 0 ao chegar e, trocando de lado no
+// meio, passa por 0 sem saltar.
+static void Test_LaneAnimLean()
+{
+    const float dt = 1.0f / 60.0f, step = LANE_LEAN_RATE * dt;
+    LaneAnim a;
+    a.Step(0.0f, 0.0f, dt);
+    assert(a.lean == 0.0f);
+    a.Step(0.0f, -LANE_WIDTH, dt);  // indo para x menor
+    assert(std::fabs(a.lean + step) < 1e-6f);
+    for (int i = 0; i < 20; ++i)
+        a.Step(-1.0f, -LANE_WIDTH, dt);
+    assert(a.lean == -1.0f);
+    a.Step(-LANE_WIDTH, -LANE_WIDTH, dt);  // chegou: volta aos poucos
+    assert(std::fabs(a.lean - (-1.0f + step)) < 1e-6f);
+    // Troca de lado no meio: nenhum passo muda mais que o limite.
+    float prev = a.lean;
+    for (int i = 0; i < 40; ++i)
+    {
+        a.Step(-LANE_WIDTH, 0.0f, dt);
+        assert(std::fabs(a.lean - prev) <= step + 1e-6f);
+        prev = a.lean;
+    }
+    assert(a.lean == 1.0f);
+    a.Step(0.0f, 0.0f, 0.0f);  // dt = 0 (jogo parado): não muda
+    assert(a.lean == 1.0f);
+
+    // Com a física do Game: uma troca para a esquerda dá inclinação negativa
+    // que chega a -1 e volta a 0 depois que o jogador chega à faixa.
+    Game game(12345);
+    game.spawn_enabled = false;
+    game.Reset();
+    LaneAnim lane;
+    game.HandleInput(Input::LEFT);
+    float most = 0.0f;
+    for (int i = 0; i < 60; ++i)
+    {
+        game.Update(dt);
+        lane.Step(game.player.x, game.player.lane * LANE_WIDTH, dt);
+        most = std::min(most, lane.lean);
+    }
+    assert(most == -1.0f && lane.lean == 0.0f && game.player.x == -LANE_WIDTH);
+}
+
+// Coluna opcional dz (game over): "dz" no cabeçalho, cada quadro com dy dz;
+// SampleClamped interpola os dois. Sem a coluna, dz = 0; token estranho falha.
+static void Test_ClipHipDz()
+{
+    RunCycle rc;
+    std::string error;
+    std::istringstream in("clip 2 1 dz\nleg\n0 0 0.5 0 0\n-0.4 -0.8 1.5 0 0\n");
+    assert(rc.Parse(in, &error));
+    std::vector<JointAngles> out;
+    float dy = 9.0f, dz = 9.0f;
+    rc.SampleClamped(0.5f, &out, &dy, &dz);
+    assert(std::fabs(dy + 0.2f) < 1e-5f && std::fabs(dz + 0.4f) < 1e-5f && std::fabs(out[0].x - 1.0f) < 1e-5f);
+    rc.SampleClamped(1.0f, &out, &dy, &dz);
+    assert(std::fabs(dy + 0.4f) < 1e-5f && std::fabs(dz + 0.8f) < 1e-5f);
+    std::istringstream plain("clip 2 1\nleg\n0.1 0.5 0 0\n0.3 1.5 0 0\n");
+    assert(rc.Parse(plain, &error));
+    rc.SampleClamped(0.5f, &out, &dy, &dz);
+    assert(std::fabs(dy - 0.2f) < 1e-5f && dz == 0.0f);
+    std::istringstream bad("clip 2 1 dx\nleg\n0 0 0 0\n0 0 0 0\n");
+    assert(!rc.Parse(bad, &error) && rc.Empty());
+    std::istringstream short_row("clip 2 1 dz\nleg\n0 0 0 0 0\n0 0 0 0\n");  // falta um número
+    assert(!rc.Parse(short_row, &error) && rc.Empty());
+}
+
 int main()
 {
     Test_TrackStraightFrame();
@@ -4955,6 +5024,8 @@ int main()
     Test_ClipSampleClamped();
     Test_MixAnglesShortestPath();
     Test_JumpAnimPhases();
+    Test_LaneAnimLean();
+    Test_ClipHipDz();
     printf("OK\n");
     return 0;
 }
