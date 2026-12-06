@@ -713,12 +713,13 @@ def model_flying_pig():
 
 # ---------------------------------------------------------------------------
 # Personagem do jogador: original, em estilo cartoon (cabeça grande, boné,
-# moletom, mochila, fone de ouvido, jeans dobrado e tênis grandes). Seis objetos com os
-# mesmos nomes que DrawPlayer() (main.cpp) espera: "torso", "head", "leg-left",
-# "leg-right", "arm-left" e "arm-right". O personagem olha para +Z, então a
+# moletom, mochila, fone de ouvido, jeans dobrado e tênis grandes). Oito objetos com os
+# nomes que DrawPlayer() (main.cpp) espera: "torso", "head", "leg-left" e
+# "leg-right" (coxas), "shin-left" e "shin-right" (canelas, filhas das coxas),
+# "arm-left" e "arm-right". O personagem olha para +Z, então a
 # esquerda DELE fica em +X. DrawPlayer() gira braços e pernas em torno do
-# centro do TOPO da AABB de cada parte: o topo do braço é o ombro e o topo da
-# perna é o quadril. Altura total 1.8 m (= PLAYER_HEIGHT, escala ~1 no jogo).
+# centro do TOPO da AABB de cada parte: o topo do braço é o ombro, o da coxa
+# é o quadril e o da canela é o joelho. Altura total 1.8 m (= PLAYER_HEIGHT, escala ~1 no jogo).
 # ---------------------------------------------------------------------------
 
 PLAYER_HIP_Y = 0.75        # topo das pernas (pivô do quadril)
@@ -727,12 +728,28 @@ PLAYER_SHOULDER_X = 0.255  # centro lateral de cada braço
 PLAYER_SHOULDER_Y = 1.17   # centro da esfera do ombro
 
 
-def player_leg(name, sx):
-    """Perna: quadril, calça jeans afinando, barra dobrada e tênis (bico em +Z)."""
+PLAYER_KNEE_Y = 0.41       # joelho: base da coxa e topo da canela (pivô do joelho)
+
+
+def player_thigh(name, sx):
+    """Coxa: quadril, calça jeans até o joelho e a esfera do joelho (cobre a
+    junta quando a canela dobra). Topo da AABB = quadril."""
     x = sx * PLAYER_HIP_X
     parts = [
         ellipsoid("p", (x, PLAYER_HIP_Y - 0.075, 0.0), (0.105, 0.075, 0.105), "denim", nu=20, nv=10),  # quadril
-        superellipsoid("p", (x, 0.43, 0.0), (0.088, 0.27, 0.088), 2.4, "denim", nu=20, nv=12),       # calça
+        superellipsoid("p", (x, 0.565, 0.0), (0.09, 0.165, 0.09), 2.4, "denim", nu=20, nv=10),        # coxa
+        ellipsoid("p", (x, PLAYER_KNEE_Y, 0.0), (0.088, 0.088, 0.088), "denim", nu=18, nv=10),        # joelho
+    ]
+    return merged(name, parts)
+
+
+def player_shin(name, sx):
+    """Canela: calça do joelho para baixo, barra dobrada, meia e tênis (bico
+    em +Z). Topo da AABB = joelho."""
+    x = sx * PLAYER_HIP_X
+    parts = [
+        superellipsoid("p", (x, 0.285, 0.0), (0.085, PLAYER_KNEE_Y - 0.285, 0.085), 2.4, "denim",
+                       nu=20, nv=10),                                                                   # calça
         cylinder("p", (x, 0.15, 0.0), 0.092, 0.07, "light_denim", segments=20),                       # barra
         cylinder("p", (x, 0.13, -0.01), 0.06, 0.04, "white", segments=16, caps=False),                # meia
         # Tênis: solado branco, cabedal verde-limão, biqueira branca e gola escura.
@@ -884,9 +901,10 @@ def player_head():
 
 
 def model_player():
-    """Personagem do jogador (6 objetos)."""
+    """Personagem do jogador (8 objetos: a perna é coxa + canela, com joelho)."""
     return [player_torso(), player_head(),
-            player_leg("leg-left", 1.0), player_leg("leg-right", -1.0),
+            player_thigh("leg-left", 1.0), player_thigh("leg-right", -1.0),
+            player_shin("shin-left", 1.0), player_shin("shin-right", -1.0),
             player_arm("arm-left", 1.0), player_arm("arm-right", -1.0)]
 
 

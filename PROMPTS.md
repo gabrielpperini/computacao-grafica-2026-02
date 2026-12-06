@@ -206,3 +206,32 @@ Segundo ajuste, antes do commit:
 linha da nuca em curva, `hair_line()`), no lugar das esferas soltas e mechas; o boné (`player_cap()`)
 é inclinado para trás para cobrir a nuca e ganha, atrás, a abertura com a tira de regulagem e a fivela.
 Nova pose `back_head` (costas, na altura da cabeça) no E2E `player_model`.
+
+---
+
+## 2026-12-05 — Cambalhota no rolamento
+
+**Ferramenta:** Claude Code (Claude Opus 5.5)
+
+**Prompt:**
+
+> Ok. Nossa proxima tarefa é corrigir a animacao do boneco. Queremos que o personagem faca uma animacao de
+> rolagem.
+
+**Gerado:** a perna do personagem vira coxa + canela (`player_thigh()`/`player_shin()` em
+`tools/gen_models.py`, objetos `shin-left`/`shin-right`), e `DrawPlayer()` (`main.cpp`) ganha uma
+hierarquia de 2 níveis (canela filha da coxa, joelho dobrando na corrida e no pulo) e a cabeça como parte
+articulada. O rolamento deixa de achatar o modelo e vira uma cambalhota: o corpo se encolhe, gira 360° para
+a frente em torno do eixo lateral e estica de volta (`ROLL_*`, `TUCK_POSE`); a colisão não muda. Novo E2E
+`roll_animation` (5 fotos de lado durante o rolamento).
+
+Ajuste pedido em seguida, antes do commit:
+
+> Ok. Ficou legal a animacão, mas se torna nitido que o personagem encolhe durante o rolamento, realize os
+> ajustes necessarios para corrigir
+
+**Gerado:** sai a escala de 68% da pose encolhida; no lugar, uma pose mais fechada (queixo no peito,
+coxas e joelhos mais dobrados, braços à frente das pernas) cujo raio, calculado sobre os vértices do
+modelo, é ~0.54 m (`ROLL_RADIUS`), de modo que a "bola" do tamanho real passa sob a barreira alta. O E2E
+`roll_animation` põe uma barreira alta no meio da cambalhota, fotografa de frente e confere que o
+jogador passa sem morrer.

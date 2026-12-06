@@ -134,7 +134,7 @@ mora no código e como é verificado.
 | Matrizes Model/View/Projection próprias | ✅ `include/matrices.h` |
 | Malhas poligonais complexas | ✅ Tarefa 3.2: personagem articulado (original em estilo cartoon, `tools/gen_models.py` → `player.obj`, 6 partes, ~15k triângulos; antes Kenney Blocky Characters), trem de metrô (3 carros do Kenney Train Kit, ~2–2.5k triângulos cada), 6 prédios (Kenney City Kit, 2.2–3.6k), poste curvo, e malhas procedurais (`tools/gen_models.py`): barreiras, placa, moeda com aro, ímã, tênis, ficha x2, cofrinho, porco voador (até ~3.9k), túnel (módulo de abóbada e portal com moldura), rampa (estrutura metálica + tábuas) e prédios de tijolo de 2–4 andares com janelas recuadas (revisão final) |
 | Interação por mouse **e** teclado | ✅ teclado: controles do jogador em `HandleKey()`; mouse: na câmera livre (Tarefa 5.1, `C`) o cursor é capturado e o movimento gira o olhar (`CursorPosCallback`). Fora da câmera livre o mouse clica nos botões da GUI do menu, da pausa e do game over (Tarefa 6.2, ImGui) |
-| Transformações geométricas controladas pelo usuário | ✅ o jogador (troca de faixa, pulo, rolamento achatando o modelo) é transformado pela matriz de pista a partir do teclado; braços/pernas giram em torno de ombro/quadril (hierarquia com `PushMatrix`/`PopMatrix`) conforme corre, pula ou rola |
+| Transformações geométricas controladas pelo usuário | ✅ o jogador (troca de faixa, pulo, rolamento) é transformado pela matriz de pista a partir do teclado; braços, cabeça e coxas giram em torno de ombro, pescoço e quadril e a canela em torno do joelho (hierarquia de 2 níveis com `PushMatrix`/`PopMatrix`) conforme corre, pula ou rola; o rolamento é uma cambalhota (o corpo encolhido gira 360° em torno do eixo lateral, `ROLL_*` em `main.cpp`) |
 | Duas câmeras consideravelmente distintas | ✅ (1) 3ª pessoa look-at (`ThirdPersonCamera`, `camera.cpp`), com a adaptação ao túnel do SPEC (Tarefa 4.2: dentro do túnel desce para 2.2 m e chega a 4 m do jogador, suavemente, e volta ao sair; nunca encosta no teto de 7 m); (2) câmera livre "fly" (`FreeCamera`, Tarefa 5.1): `C` alterna `PLAYING` ↔ `FREE_CAMERA` com o jogo congelado, WASD/Espaço/Shift voam a 10 m/s, o mouse gira (pitch ±89°) |
 | Instâncias (≥2 Model matrices sobre o mesmo VAO) | ✅ cada modelo é carregado uma vez e desenhado com uma `model` por ocorrência: moedas, barreiras, placas, carros de trem, prédios (6 modelos da Kenney + 3 de tijolo em ~28 posições), postes, módulos de túnel (um a cada 4 m) e portais |
 | Testes de intersecção com propósito, em `collisions.cpp` | ✅ `Game::Update()`: caixa varrida do jogador × partes dos obstáculos (`AABBIntersectsAABB`, com a varredura em `SweepAABB`/`SweepAABBAlongZ`, também em `collisions.cpp`) → game over; esfera da moeda × caixa do jogador (`SphereIntersectsAABB`) → coleta; Tarefa 4.4: rampa sob a pegada (`RampHeightUnder`/`RampHeightAt`) → o jogador sobe nela; pouso no teto do trem (`LandsOnTop`, com a base interpolada no instante em que entra na pegada do trem) → anda em cima dele (o trem só mata abaixo do teto); teto do túnel (`CeilingPenetration`, `TunnelApproachCeiling`) → a cabeça não atravessa a abóbada; Tarefa 5.2: power-up × caixa do jogador (`SphereIntersectsAABB`) → coleta, e esfera de alcance do ímã × moeda (`SphereIntersectsSphere`) → a moeda é puxada; revisão final: em pé sobre o teto (`StandsOnTop`) → o trem não mata e vira o chão da câmera, trem móvel × obstáculo à frente na faixa (`StopBehindAlongZ`) → para, e sobreposição ao longo de s no spawn (`SpanTouchesBoxAlongZ`, `PointNearBoxAlongZ`); câmera livre: esfera da câmera × chão, caixas do cenário/obstáculos/jogador e peças do túnel (`FreeCameraBlocked`, `SphereHitsTunnel`) → ela não atravessa nada e desliza ao longo do que encosta — `game.cpp` e `main.cpp` só chamam |
@@ -281,7 +281,7 @@ no jogador, Enter inicia sem pular, P e ESC saem da câmera livre direto para a 
 e que obstáculos, moedas, power-ups, partículas e segmentos da pista ficam em contagens limitadas; leva ~30 s,
 dentro do timeout de 60 s do `run_e2e.sh`); da Tarefa 7.1b, `gui_small_window` (o hook redimensiona a
 janela para 640x400 com a tela "Controles" — "Voltar" inteiro, sem "Jogar"/"Sair" — e para 480x270 no menu: "Jogar" clicável),
-`player_model` (câmera livre de frente, 3/4, lado e costas — de cima e na altura da cabeça — do personagem; uma foto por pose), `visual_audit` (câmera livre posta pelo hook com `g_FreeCamera.StartAt()` em 18 poses rasantes —
+`roll_animation` (congela a cambalhota em 5 momentos com a câmera livre e fotografa de lado; na 3ª foto, de frente, ela passa sob uma barreira alta posta pelo hook; confere que as fotos caem dentro do rolamento, com a fase avançando, e que o jogador não morre), `player_model` (câmera livre de frente, 3/4, lado e costas — de cima e na altura da cabeça — do personagem; uma foto por pose), `visual_audit` (câmera livre posta pelo hook com `g_FreeCamera.StartAt()` em 18 poses rasantes —
 trilhos, borda do leito, rampa, barreira, teto do trem, portal, chão e parede do túnel, prédios e
 terreno numa curva, portal de saída e, da revisão final, topo e ponta do muro de pedra, fachada de
 tijolo, vão muro/prédio e abóbada de pedra —, levando `g_Game.player.s` junto; uma foto por pose para inspeção)
@@ -589,10 +589,14 @@ envia os uniforms (o `tint` multiplica o Kd do material: tons dos prédios) e ch
   triângulos anti-horários (o script corrige pela normal). Obstáculos têm exatamente as medidas de
   `OBSTACLE_SIZE`.
 - Personagem: `data/procedural/player.obj` (`model_player()` em `tools/gen_models.py`, original, estilo
-  cartoon, textura `atlas.png`; substituiu o Kenney Blocky Characters em 2026-12-05), partes `leg-left`,
-  `leg-right`, `torso`, `arm-left`, `arm-right`, `head` (o topo da AABB de cada braço/perna é o ombro/quadril);
-  `DrawPlayer()` gira braços/pernas em torno do topo da AABB de cada parte (`g_RunPhase` acumula
-  `speed·dt`). O modelo olha para +Z, por isso `PLAYER_MODEL_YAW = π`.
+  cartoon, textura `atlas.png`; substituiu o Kenney Blocky Characters em 2026-12-05), partes `torso`, `head`,
+  `leg-left`/`leg-right` (coxas), `shin-left`/`shin-right` (canelas, filhas das coxas) e `arm-left`/`arm-right`;
+  `DrawPlayer()` gira cada parte em torno do topo da AABB dela (ombro, quadril, joelho; a cabeça, em torno
+  da base) (`g_RunPhase` acumula `speed·dt`; o joelho dobra quando a perna vai para trás). Rolando, faz uma
+  cambalhota: encolhe (`TUCK_POSE`), gira 360° para a frente e estica de volta ao longo de `ROLL_DURATION`,
+  em torno do centro da "bola" a `ROLL_RADIUS` (0.54 m) do chão, sem mudar de tamanho: a pose encolhida
+  cabe num círculo de ~0.54 m (calculado sobre os vértices), então a bola passa sob a barreira alta (vão de
+  1.1 m). Só desenho: a colisão segue a caixa de `PLAYER_ROLL_HEIGHT`. O modelo olha para +Z, por isso `PLAYER_MODEL_YAW = π`.
 - Postes: `light-curved` com a cabeça em `LAMP_MODEL_HEAD` (coordenadas do modelo);
   `LampHeadPosition()` dá o centro da cabeça no mundo, usado **tanto** para a luz pontual quanto
   para o bloco emissivo `LAMP`.

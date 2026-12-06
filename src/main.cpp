@@ -306,6 +306,24 @@ const float PLAYER_MODEL_YAW    = 3.14159265f;
 const float RUN_CYCLE_PER_METER = 0.75f; // rad de fase da passada por metro corrido
 const float LEG_SWING           = 0.75f; // rad (amplitude das pernas)
 const float ARM_SWING           = 0.65f; // rad (amplitude dos braços)
+const float KNEE_BEND_MIN       = 0.2f;  // rad: joelho sempre um pouco dobrado na corrida
+const float KNEE_BEND           = 1.0f;  // rad: dobra a mais quando a perna vai para trás
+// Rolamento = cambalhota para a frente (só desenho; a colisão continua sendo a
+// caixa de PLAYER_ROLL_HEIGHT). Fase p = 0..1 ao longo de ROLL_DURATION: o
+// corpo se encolhe em [0, ROLL_TUCK_IN], gira 360 graus em torno do eixo
+// lateral em [ROLL_SPIN_START, ROLL_SPIN_END] e estica de volta em
+// [ROLL_TUCK_OUT, 1]. Encolhido (TUCK_POSE em DrawPlayer), gira em torno do
+// ponto ROLL_CENTER_Y/Z do modelo, posto a ROLL_RADIUS do chão. O tamanho do
+// personagem NÃO muda: a pose encolhida cabe num círculo de ~0.54 m de raio em
+// volta desse ponto (calculado sobre os vértices de player.obj), então a
+// "bola" tem ~1.08 m de altura e passa sob a barreira alta (vão de 1.1 m).
+const float ROLL_TUCK_IN        = 0.15f;
+const float ROLL_TUCK_OUT       = 0.85f;
+const float ROLL_SPIN_START     = 0.05f;
+const float ROLL_SPIN_END       = 0.95f;
+const float ROLL_RADIUS         = 0.54f; // m
+const float ROLL_CENTER_Y       = 1.10f; // coordenadas do modelo (m)
+const float ROLL_CENTER_Z       = 0.18f;
 float g_RunPhase = 0.0f;                 // fase da passada (acumula speed*dt)
 void DrawPlayer(const Player& player, const TrackFrame& frame);
 
@@ -1244,66 +1262,124 @@ static glm::mat4 TrackPlacement(const TrackFrame& f, float x, float y, float yaw
     return Matrix_Translate(p.x, p.y, p.z) * Matrix_Rotate_Y(f.heading + yaw);
 }
 
-// Personagem articulado: o corpo (tronco e cabeça) recebe a matriz do jogador
-// na pista, e cada braço/perna é filho dele, girando em torno do ombro/quadril
-// (topo da AABB da parte) com o ângulo da passada. Pilha de matrizes:
-// PushMatrix(corpo) -> parte = corpo * T(pivô) * R_x(ângulo) * T(-pivô) -> PopMatrix.
+// m * T(p) * R_x(a) * T(-p): gira em torno do eixo X que passa por p.
+static glm::mat4 RotateXAbout(const glm::mat4& m, const glm::vec3& p, float a)
+{
+    return m * Matrix_Translate(p.x, p.y, p.z) * Matrix_Rotate_X(a) * Matrix_Translate(-p.x, -p.y, -p.z);
+}
+
+static float SmoothStep01(float e0, float e1, float x)
+{
+    float t = std::min(std::max((x - e0) / (e1 - e0), 0.0f), 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// Personagem articulado: o corpo (tronco) recebe a matriz do jogador na pista;
+// cabeça, braços e coxas são filhos dele (giram em torno do pescoço, ombro e
+// quadril) e cada canela é filha da sua coxa (gira em torno do joelho). Os
+// pivôs são o centro do topo da AABB da parte (o da cabeça, o centro da base).
+// Pilha de matrizes: PushMatrix(corpo) -> coxa = corpo * T(quadril) * R_x *
+// T(-quadril) -> canela = coxa * T(joelho) * R_x * T(-joelho) -> PopMatrix.
+// Rolando, o corpo inteiro faz uma cambalhota (veja ROLL_*).
 void DrawPlayer(const Player& player, const TrackFrame& frame)
 {
-    static const char* const PARTS[6] = {"torso", "head", "leg-left", "leg-right", "arm-left", "arm-right"};
+    enum { TORSO, HEAD, LEG_L, LEG_R, SHIN_L, SHIN_R, ARM_L, ARM_R, PART_COUNT };
+    static const char* const PARTS[PART_COUNT] = {"torso", "head", "leg-left", "leg-right",
+                                                  "shin-left", "shin-right", "arm-left", "arm-right"};
+    const SceneObject* obj[PART_COUNT];
 
     // AABB do personagem inteiro (união das partes), em coordenadas do modelo.
     glm::vec3 mn(std::numeric_limits<float>::max());
     glm::vec3 mx(std::numeric_limits<float>::lowest());
-    for (int i = 0; i < 6; ++i)
+    for (int i = 0; i < PART_COUNT; ++i)
     {
-        const SceneObject& o = FindSceneObject(PARTS[i]);
-        mn = glm::min(mn, o.bbox_min);
-        mx = glm::max(mx, o.bbox_max);
+        obj[i] = &FindSceneObject(PARTS[i]);
+        mn = glm::min(mn, obj[i]->bbox_min);
+        mx = glm::max(mx, obj[i]->bbox_max);
     }
 
-    // Altura total PLAYER_HEIGHT com os pés em y = 0; rolando, é achatado na
-    // vertical para PLAYER_ROLL_HEIGHT.
+    // Fase da cambalhota: tuck = quanto está encolhido (0..1), spin = giro.
     const bool rolling = player.roll_timer > 0.0f;
+    const float phase = rolling ? 1.0f - player.roll_timer / ROLL_DURATION : 0.0f;
+    const float tuck = rolling ? SmoothStep01(0.0f, ROLL_TUCK_IN, phase)
+                                 * (1.0f - SmoothStep01(ROLL_TUCK_OUT, 1.0f, phase)) : 0.0f;
+    const float spin = rolling ? 6.2831853f * SmoothStep01(ROLL_SPIN_START, ROLL_SPIN_END, phase) : 0.0f;
+
+    // Em pé: altura PLAYER_HEIGHT com os pés em y = 0. Encolhido: pivô no
+    // centro da "bola", a ROLL_RADIUS do chão; o giro (R_x positivo = o alto
+    // vai para a frente, +Z do modelo) é em torno dele. A escala é sempre a
+    // mesma (o personagem não encolhe).
     const float k = PLAYER_HEIGHT / (mx.y - mn.y);
-    const float squash = rolling ? PLAYER_ROLL_HEIGHT / PLAYER_HEIGHT : 1.0f;
-    glm::mat4 body = TrackPlacement(frame, player.x, player.y, PLAYER_MODEL_YAW)
-                   * Matrix_Scale(k, k * squash, k)
-                   * Matrix_Translate(-0.5f * (mn.x + mx.x), -mn.y, -0.5f * (mn.z + mx.z));
+    const float cx = 0.5f * (mn.x + mx.x);
+    const float cy = mn.y + (ROLL_CENTER_Y - mn.y) * tuck;
+    const float cz = 0.5f * (mn.z + mx.z) + (ROLL_CENTER_Z - 0.5f * (mn.z + mx.z)) * tuck;
+    glm::mat4 body = TrackPlacement(frame, player.x, player.y + ROLL_RADIUS * tuck, PLAYER_MODEL_YAW)
+                   * Matrix_Rotate_X(spin)
+                   * Matrix_Scale(k, k, k)
+                   * Matrix_Translate(-cx, -cy, -cz);
 
-    // Ângulos (rad, em torno de X do modelo; negativo = para a frente).
-    // Correndo: pernas e braços em oposição de fase. No ar: pose de salto.
-    // Rolando: encolhido.
-    float swing = std::sin(g_RunPhase);
-    float angle[6] = {0.0f, 0.0f, LEG_SWING * swing, -LEG_SWING * swing,
-                      -ARM_SWING * swing, ARM_SWING * swing};
-    if (rolling)
+    // Ângulos das juntas (rad, em torno de X do modelo; para braços/coxas
+    // negativo = para a frente, para a canela positivo = dobra o joelho, para
+    // a cabeça positivo = inclina para a frente). Correndo: pernas e braços em
+    // oposição de fase, o joelho dobra quando a perna vai para trás. No ar:
+    // pose de salto. Rolando: mistura para a pose encolhida pelo tuck.
+    float angle[PART_COUNT] = {0.0f};
+    if (player.grounded)
     {
-        angle[2] = angle[3] = -1.2f;
-        angle[4] = angle[5] = -1.0f;
+        const float swing = std::sin(g_RunPhase);
+        angle[LEG_L]  = LEG_SWING * swing;
+        angle[LEG_R]  = -LEG_SWING * swing;
+        angle[SHIN_L] = KNEE_BEND_MIN + KNEE_BEND * std::max(0.0f, swing);
+        angle[SHIN_R] = KNEE_BEND_MIN + KNEE_BEND * std::max(0.0f, -swing);
+        angle[ARM_L]  = -ARM_SWING * swing;
+        angle[ARM_R]  = ARM_SWING * swing;
     }
-    else if (!player.grounded)
+    else
     {
-        angle[2] = -0.7f;
-        angle[3] = 0.4f;
-        angle[4] = angle[5] = -2.6f; // braços para cima
+        angle[LEG_L]  = -0.7f;
+        angle[LEG_R]  = 0.4f;
+        angle[SHIN_L] = 1.3f;
+        angle[SHIN_R] = 0.6f;
+        angle[ARM_L]  = angle[ARM_R] = -2.6f; // braços para cima
     }
+    // Pose encolhida (a mais fechada que o modelo permite): coxas junto ao
+    // peito, joelhos bem dobrados, braços à frente das pernas e queixo no peito.
+    static const float TUCK_POSE[PART_COUNT] = {0.0f, 1.0f, -2.4f, -2.4f, 2.6f, 2.6f, -1.6f, -1.6f};
+    for (int i = 0; i < PART_COUNT; ++i)
+        angle[i] += (TUCK_POSE[i] - angle[i]) * tuck;
 
+    // Pivôs (coordenadas do modelo).
+    glm::vec3 pivot[PART_COUNT];
+    for (int i = 0; i < PART_COUNT; ++i)
+    {
+        const SceneObject& o = *obj[i];
+        pivot[i] = glm::vec3(0.5f * (o.bbox_min.x + o.bbox_max.x), o.bbox_max.y,
+                             0.5f * (o.bbox_min.z + o.bbox_max.z));
+    }
+    // Pescoço: base da cabeça, em z = 0 (a aba do boné desloca o centro da AABB).
+    pivot[HEAD] = glm::vec3(pivot[HEAD].x, obj[HEAD]->bbox_min.y, 0.0f);
+
+    DrawObject(PARTS[TORSO], body, PLAYER, g_Tex.atlas, UV_OBJ);
     glm::mat4 model = body;
-    for (int i = 0; i < 6; ++i)
+    const int singles[3] = {HEAD, ARM_L, ARM_R};
+    for (int n = 0; n < 3; ++n)
     {
-        const SceneObject& o = FindSceneObject(PARTS[i]);
+        const int i = singles[n];
         PushMatrix(model); // guarda a matriz do corpo
-        if (angle[i] != 0.0f)
-        {
-            glm::vec3 pivot(0.5f * (o.bbox_min.x + o.bbox_max.x), o.bbox_max.y,
-                            0.5f * (o.bbox_min.z + o.bbox_max.z));
-            model = model * Matrix_Translate(pivot.x, pivot.y, pivot.z)
-                          * Matrix_Rotate_X(angle[i])
-                          * Matrix_Translate(-pivot.x, -pivot.y, -pivot.z);
-        }
+        model = RotateXAbout(model, pivot[i], angle[i]);
         DrawObject(PARTS[i], model, PLAYER, g_Tex.atlas, UV_OBJ);
-        PopMatrix(model); // volta para a matriz do corpo
+        PopMatrix(model);  // volta para a matriz do corpo
+    }
+    const int legs[2][2] = {{LEG_L, SHIN_L}, {LEG_R, SHIN_R}};
+    for (int n = 0; n < 2; ++n)
+    {
+        const int thigh = legs[n][0], shin = legs[n][1];
+        PushMatrix(model);
+        model = RotateXAbout(model, pivot[thigh], angle[thigh]);
+        DrawObject(PARTS[thigh], model, PLAYER, g_Tex.atlas, UV_OBJ);
+        model = RotateXAbout(model, pivot[shin], angle[shin]); // filha da coxa
+        DrawObject(PARTS[shin], model, PLAYER, g_Tex.atlas, UV_OBJ);
+        PopMatrix(model);
     }
 }
 
