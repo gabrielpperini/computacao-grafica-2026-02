@@ -281,7 +281,7 @@ no jogador, Enter inicia sem pular, P e ESC saem da câmera livre direto para a 
 e que obstáculos, moedas, power-ups, partículas e segmentos da pista ficam em contagens limitadas; leva ~30 s,
 dentro do timeout de 60 s do `run_e2e.sh`); da Tarefa 7.1b, `gui_small_window` (o hook redimensiona a
 janela para 640x400 com a tela "Controles" — "Voltar" inteiro, sem "Jogar"/"Sair" — e para 480x270 no menu: "Jogar" clicável),
-`roll_animation` (congela a cambalhota em 5 momentos com a câmera livre e fotografa de lado; na 3ª foto, de frente, ela passa sob uma barreira alta posta pelo hook; confere que as fotos caem dentro do rolamento, com a fase avançando, e que o jogador não morre), `player_model` (câmera livre de frente, 3/4, lado e costas — de cima e na altura da cabeça — do personagem; uma foto por pose), `visual_audit` (câmera livre posta pelo hook com `g_FreeCamera.StartAt()` em 18 poses rasantes —
+`jump_animation` (congela o pulo em 6 momentos — decolagem, subida, topo sobre uma barreira baixa posta pelo hook, descida, perto do chão e amortecimento — e fotografa de lado; confere as fases do voo crescendo, o pouso e que o jogador não morre), `run_animation` (congela a corrida em 4 momentos do ciclo e fotografa de lado; confere que todas as fotos são com o jogador no chão e que ele andou entre elas), `roll_animation` (congela a cambalhota em 5 momentos com a câmera livre e fotografa de lado; na 3ª foto, de frente, ela passa sob uma barreira alta posta pelo hook; confere que as fotos caem dentro do rolamento, com a fase avançando, e que o jogador não morre), `player_model` (câmera livre de frente, 3/4, lado e costas — de cima e na altura da cabeça — do personagem; uma foto por pose), `visual_audit` (câmera livre posta pelo hook com `g_FreeCamera.StartAt()` em 18 poses rasantes —
 trilhos, borda do leito, rampa, barreira, teto do trem, portal, chão e parede do túnel, prédios e
 terreno numa curva, portal de saída e, da revisão final, topo e ponta do muro de pedra, fachada de
 tijolo, vão muro/prédio e abóbada de pedra —, levando `g_Game.player.s` junto; uma foto por pose para inspeção)
@@ -328,6 +328,7 @@ executável `main` (não do `logic_tests`); no `Makefile.macOS` estão na mesma 
 | `src/camera.cpp` | câmera em 3ª pessoa e câmera livre | não |
 | `src/scenery.cpp` | prédios (Kenney e de tijolo), postes, luzes (escolha + fade), túneis visíveis, faixas de chão/trilhos/muros de pedra | não |
 | `src/particles.cpp` | pool de partículas (extra obrigatório) | não |
+| `src/animation.cpp` | animações por quadros-chave (`RunCycle`: lê `data/kaykit/run_cycle.txt`, `jump_air.txt`, `jump_land.txt` e interpola; `JumpAnim`: fase do voo e pouso) | não |
 | `src/main.cpp` | janela, shaders, texturas, VAOs, desenho, callbacks, GUI (ImGui) | sim |
 | `src/autotest.cpp` | harness E2E (`--autotest`) | sim |
 | `src/shader_vertex.glsl`, `src/shader_fragment.glsl` | Blinn-Phong (Phong e Gouraud), UV, névoa | sim |
@@ -339,7 +340,7 @@ GPU); detalhes em "Build e execução" e em `COMPILACAO.md`.
 lógica sem OpenGL fica em módulos testados por `tests/logic_tests.cpp`: `track.cpp` (pista e
 referencial `FrameAt(s)`), `game.cpp` (estado, jogador, regras, spawn de obstáculos/moedas por
 chunks, colisões, pontuação; global `g_Game` em `main.cpp`), `collisions.cpp` (todos os testes
-de intersecção), `bezier.cpp` (Bézier cúbica), `particles.cpp` (pool de partículas),
+de intersecção), `bezier.cpp` (Bézier cúbica), `particles.cpp` (pool de partículas), `animation.cpp` (ciclo de corrida),
 `camera.cpp` (`ThirdPersonCamera`: pose look-at suavizada no referencial da pista) e
 `scenery.cpp` (faixas de chão/dormentes/trilhos, prédios, postes e peças/lâmpadas dos túneis do
 trecho visível `[s-20, s+150]`, sem prédios/postes junto aos túneis; as faixas começam na grade de 1 m em s para o chão facetado das curvas não
@@ -590,9 +591,25 @@ envia os uniforms (o `tint` multiplica o Kd do material: tons dos prédios) e ch
   `OBSTACLE_SIZE`.
 - Personagem: `data/procedural/player.obj` (`model_player()` em `tools/gen_models.py`, original, estilo
   cartoon, textura `atlas.png`; substituiu o Kenney Blocky Characters em 2026-12-05), partes `torso`, `head`,
-  `leg-left`/`leg-right` (coxas), `shin-left`/`shin-right` (canelas, filhas das coxas) e `arm-left`/`arm-right`;
-  `DrawPlayer()` gira cada parte em torno do topo da AABB dela (ombro, quadril, joelho; a cabeça, em torno
-  da base) (`g_RunPhase` acumula `speed·dt`; o joelho dobra quando a perna vai para trás). Rolando, faz uma
+  `arm-left`/`arm-right` (braços), `forearm-left`/`forearm-right` (antebraços, filhos dos braços),
+  `leg-left`/`leg-right` (coxas) e `shin-left`/`shin-right` (canelas, filhas das coxas); `DrawPlayer()` gira
+  cada parte em torno do topo da AABB dela (ombro, cotovelo, quadril, joelho; a cabeça, em torno da base; o
+  tronco, em torno do quadril), com R = Rz·Ry·Rx (`RotateAbout`). **Corrida**: ciclo de quadros-chave
+  extraído da animação "Running_A" da KayKit Character Animations (CC0) por `tools/extract_run_cycle.py`
+  (lê o `.glb` com a biblioteca padrão, converte cada osso numa rotação relativa à parte-mãe — membros pela
+  direção do osso, tronco/cabeça pela rotação em relação ao repouso —, fecha os braços em `ARM_CLOSE` para o
+  nosso tronco estreito e grava `data/kaykit/run_cycle.txt`, 32 quadros); `RunCycle` (`animation.cpp`, sem
+  GL) carrega a tabela no início e interpola pelo caminho angular mais curto; a fase é `g_RunPhase / 2π`
+  voltas (`g_RunPhase` acumula `RUN_CYCLE_PER_METER·speed·dt`) e o quadril sobe e desce junto. O jogo não usa
+  animação esquelética (sem glTF nem skinning em C++). **Pulo**: trechos de "Jump_Start", "Jump_Idle" e
+  "Jump_Land" (mesmo `.glb`, mesmo script) viram `data/kaykit/jump_air.txt` (voo, 32 quadros) e `jump_land.txt`
+  (amortecimento, 12 quadros), lidos como trechos não cíclicos (`RunCycle::SampleClamped`). O voo é amostrado pela
+  fase u = (v0 − vy)/(2·v0) (`JumpAirPhase`: 0 na decolagem, 0.5 no topo, 1 de volta à altura; serve para o pulo
+  do tênis e para quem cai de um teto, que começa em 0.5), com avanço limitado a `JUMP_PHASE_MAX_RATE` (o teto do
+  túnel e o rolamento no ar não fazem a pose saltar); o pouso toca por `JUMP_LAND_TIME` (0.25 s). `JumpAnim`
+  (`g_JumpAnim`, avançado só em PLAYING) guarda decolagem/pouso. No ar e no pouso, o pé mais baixo da pose fica
+  na base da caixa de colisão (cinemática direta das coxas/canelas em `DrawPlayer`); as trocas corrida → voo →
+  pouso → corrida são misturas curtas (`JUMP_*_BLEND`, `MixAngles`). Rolando, faz uma
   cambalhota: encolhe (`TUCK_POSE`), gira 360° para a frente e estica de volta ao longo de `ROLL_DURATION`,
   em torno do centro da "bola" a `ROLL_RADIUS` (0.54 m) do chão, sem mudar de tamanho: a pose encolhida
   cabe num círculo de ~0.54 m (calculado sobre os vértices), então a bola passa sob a barreira alta (vão de

@@ -7,12 +7,15 @@
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <sstream>
+#include <string>
 #include <utility>
 #include <vector>
 
 #include <glm/geometric.hpp>
 #include <glm/vec4.hpp>
 
+#include "animation.h"
 #include "bezier.h"
 #include "camera.h"
 #include "collisions.h"
@@ -4556,6 +4559,207 @@ void Test_EventsResetAndBounded()
     assert(g.events.capacity() == cap);
 }
 
+// ---------------------------------------------------------------------------
+// Ciclo de corrida por quadros-chave (animation.cpp)
+// ---------------------------------------------------------------------------
+
+// 4 quadros, 2 partes; a parte "b" dá a volta de -3.0 para +3.0 rad entre o
+// último quadro e o primeiro (caminho curto: passa por pi).
+static const char* RUN_CYCLE_SAMPLE =
+    "# comentario\n"
+    "run_cycle 4 2\n"
+    "a b\n"
+    "0.0  0.0 0.0 0.0   3.0 0.0 0.0\n"
+    "0.1  1.0 0.0 0.0   3.1 0.0 0.0\n"
+    "0.0  2.0 0.5 0.0  -3.1 0.0 0.0\n"
+    "-0.1 1.0 0.0 -0.5 -3.0 0.0 0.0\n";
+
+static void Test_RunCycleParse()
+{
+    RunCycle rc;
+    std::string error;
+    std::istringstream in(RUN_CYCLE_SAMPLE);
+    assert(rc.Parse(in, &error));
+    assert(rc.FrameCount() == 4 && rc.PartCount() == 2);
+    assert(rc.FindPart("a") == 0 && rc.FindPart("b") == 1 && rc.FindPart("c") == -1);
+
+    // Erros: cabeçalho, nomes e quadros faltando deixam o ciclo vazio.
+    const char* bad[] = {"", "ciclo 4 2\na b\n", "run_cycle 2 2\na\n",
+                         "run_cycle 2 1\na\n0 1 2 3\n", "run_cycle 2 1\na\n0 1 2\n0 1 2 3\n"};
+    for (int i = 0; i < 5; ++i)
+    {
+        std::istringstream b(bad[i]);
+        assert(!rc.Parse(b, &error));
+        assert(rc.Empty() && !error.empty());
+    }
+}
+
+static void Test_RunCycleSampleInterpolatesAndLoops()
+{
+    RunCycle rc;
+    std::string error;
+    std::istringstream in(RUN_CYCLE_SAMPLE);
+    assert(rc.Parse(in, &error));
+    std::vector<JointAngles> out;
+    float dy = 0.0f;
+
+    rc.Sample(0.0f, &out, &dy);  // quadro 0 exato
+    assert(out.size() == 2 && std::fabs(out[0].x) < 1e-6f && std::fabs(dy) < 1e-6f);
+    rc.Sample(0.125f, &out, &dy);  // meio do caminho entre os quadros 0 e 1
+    assert(std::fabs(out[0].x - 0.5f) < 1e-5f && std::fabs(dy - 0.05f) < 1e-5f);
+    rc.Sample(0.625f, &out, &dy);  // entre 2 e 3: y e z também interpolam
+    assert(std::fabs(out[0].x - 1.5f) < 1e-5f && std::fabs(out[0].y - 0.25f) < 1e-5f);
+    assert(std::fabs(out[0].z + 0.25f) < 1e-5f && std::fabs(dy + 0.05f) < 1e-5f);
+
+    // Só a parte fracionária importa (inclusive negativa): 1.125 e -0.875 = 0.125.
+    std::vector<JointAngles> again;
+    rc.Sample(1.125f, &again, NULL);
+    assert(std::fabs(again[0].x - 0.5f) < 1e-5f);
+    rc.Sample(-0.875f, &again, NULL);
+    assert(std::fabs(again[0].x - 0.5f) < 1e-5f);
+
+    // O ciclo fecha: perto do fim volta suavemente ao quadro 0.
+    rc.Sample(0.999f, &out, NULL);
+    assert(std::fabs(out[0].x - 0.004f) < 1e-3f);
+
+    // Ângulo que "dá a volta" (3.1 -> -3.1 e -3.0 -> 3.0): interpola pelo
+    // caminho curto, perto de pi, nunca passando por 0.
+    for (float c = 0.25f; c < 1.0f; c += 0.01f)
+    {
+        rc.Sample(c, &out, NULL);
+        assert(std::fabs(std::cos(out[1].x) + 1.0f) < 0.02f);
+    }
+}
+
+static void Test_RunCycleEmptyAndNaN()
+{
+    RunCycle rc;
+    std::vector<JointAngles> out(3);
+    float dy = 1.0f;
+    rc.Sample(0.3f, &out, &dy);  // vazio: nenhuma parte, dy = 0
+    assert(out.empty() && dy == 0.0f);
+    std::string error;
+    std::istringstream in(RUN_CYCLE_SAMPLE);
+    assert(rc.Parse(in, &error));
+    rc.Sample(std::nanf(""), &out, &dy);  // fase inválida: ângulos zerados
+    assert(out.size() == 2 && out[0].x == 0.0f && dy == 0.0f);
+}
+
+// Trecho não cíclico (pulo): t = 0 e t = 1 são o primeiro e o último quadro,
+// sem voltar ao começo; fora de [0, 1] e NaN ficam na ponta.
+static void Test_ClipSampleClamped()
+{
+    const char* text = "clip 3 1\nleg\n0 0 0 0\n0 1 0 0\n0 3 0 0\n";
+    RunCycle rc;
+    std::string error;
+    std::istringstream in(text);
+    assert(rc.Parse(in, &error));
+    std::vector<JointAngles> out;
+    rc.SampleClamped(0.0f, &out);
+    assert(out.size() == 1 && std::fabs(out[0].x) < 1e-6f);
+    rc.SampleClamped(0.25f, &out);  // meio do 1º trecho
+    assert(std::fabs(out[0].x - 0.5f) < 1e-5f);
+    rc.SampleClamped(0.75f, &out);  // meio do 2º trecho
+    assert(std::fabs(out[0].x - 2.0f) < 1e-5f);
+    rc.SampleClamped(1.0f, &out);   // último quadro (não volta ao 1º)
+    assert(std::fabs(out[0].x - 3.0f) < 1e-5f);
+    rc.SampleClamped(7.0f, &out);
+    assert(std::fabs(out[0].x - 3.0f) < 1e-5f);
+    rc.SampleClamped(-2.0f, &out);
+    assert(std::fabs(out[0].x) < 1e-6f);
+    rc.SampleClamped(std::nanf(""), &out);
+    assert(std::fabs(out[0].x) < 1e-6f);
+    // Cabeçalho desconhecido é rejeitado.
+    std::istringstream bad("loop 3 1\nleg\n0 0 0 0\n0 1 0 0\n0 3 0 0\n");
+    assert(!rc.Parse(bad, &error) && rc.Empty());
+}
+
+// Mistura de ângulos pelo caminho mais curto (3.0 e -3.0 rad estão a 0.28
+// rad um do outro, passando por pi).
+static void Test_MixAnglesShortestPath()
+{
+    const JointAngles a = {3.0f, 0.0f, 1.0f};
+    const JointAngles b = {-3.0f, 0.0f, 2.0f};
+    const JointAngles m = MixAngles(a, b, 0.5f);
+    assert(std::fabs(std::fabs(m.x) - 3.14159265f) < 1e-4f);
+    assert(std::fabs(m.z - 1.5f) < 1e-6f);
+    const JointAngles e0 = MixAngles(a, b, 0.0f);
+    assert(e0.x == a.x && e0.z == a.z);
+}
+
+// Fase do voo pela velocidade vertical e estados de decolagem/pouso.
+static void Test_JumpAnimPhases()
+{
+    assert(std::fabs(JumpAirPhase(JUMP_VELOCITY, JUMP_VELOCITY)) < 1e-6f);          // decolagem
+    assert(std::fabs(JumpAirPhase(0.0f, JUMP_VELOCITY) - 0.5f) < 1e-6f);            // topo
+    assert(std::fabs(JumpAirPhase(-JUMP_VELOCITY, JUMP_VELOCITY) - 1.0f) < 1e-6f);  // volta à altura
+    assert(JumpAirPhase(-3.0f * JUMP_VELOCITY, JUMP_VELOCITY) == 1.0f);             // limitado
+    assert(JumpAirPhase(1.0f, 0.0f) == 0.5f && JumpAirPhase(std::nanf(""), 5.0f) == 0.5f);
+
+    // Pulo de verdade (física do Game): a fase cresce sem voltar durante o voo,
+    // vai de ~0 a ~1, e o pouso abre o amortecimento, que dura LAND s.
+    const float LAND = 0.25f, dt = 1.0f / 60.0f;
+    Game game(12345);
+    game.spawn_enabled = false;
+    game.Reset();
+    JumpAnim anim;
+    for (int i = 0; i < 10; ++i)
+    {
+        game.Update(dt);
+        anim.Step(game.player.grounded, game.player.vy, dt, JUMP_VELOCITY, LAND);
+    }
+    assert(!anim.airborne && anim.land_time < 0.0f);
+    game.HandleInput(Input::JUMP);
+    float prev_u = -1.0f, first_u = -1.0f;
+    int air_frames = 0;
+    while (true)
+    {
+        game.Update(dt);
+        anim.Step(game.player.grounded, game.player.vy, dt, JUMP_VELOCITY, LAND);
+        if (game.player.grounded)
+            break;
+        ++air_frames;
+        assert(anim.airborne);
+        assert(anim.u >= prev_u - 1e-6f);
+        if (first_u < 0.0f)
+            first_u = anim.u;
+        prev_u = anim.u;
+        assert(air_frames < 200);
+    }
+    assert(first_u < 0.1f && prev_u > 0.9f);
+    // v0 é a vy do 1º quadro no ar (já com um passo de gravidade).
+    assert(std::fabs(anim.v0 - JUMP_VELOCITY) <= GRAVITY * dt + 1e-4f && anim.start_u < 0.1f);
+    assert(!anim.airborne && anim.land_time == 0.0f && anim.land_from_u == prev_u);
+    int land_frames = 0;
+    while (anim.land_time >= 0.0f)
+    {
+        game.Update(dt);
+        anim.Step(game.player.grounded, game.player.vy, dt, JUMP_VELOCITY, LAND);
+        ++land_frames;
+        assert(land_frames < 100);
+    }
+    assert(std::abs(land_frames - (int)std::lround(LAND / dt)) <= 1);
+
+    // Caindo sem pular (vy = 0 na saída): v0 do pulo comum, começa no meio do voo.
+    JumpAnim fall;
+    fall.Step(false, 0.0f, dt, JUMP_VELOCITY, LAND);
+    assert(fall.airborne && std::fabs(fall.v0 - JUMP_VELOCITY) < 1e-6f && std::fabs(fall.start_u - 0.5f) < 1e-6f);
+
+    // Salto da fase (rolar no ar: vy vai de +v0 a -v0 num quadro): a fase
+    // mostrada sobe no máximo JUMP_PHASE_MAX_RATE*dt por quadro e chega lá.
+    JumpAnim roll;
+    roll.Step(false, JUMP_VELOCITY, dt, JUMP_VELOCITY, LAND);
+    assert(roll.u == 0.0f);
+    roll.Step(false, -JUMP_VELOCITY, dt, JUMP_VELOCITY, LAND);
+    assert(std::fabs(roll.u - JUMP_PHASE_MAX_RATE * dt) < 1e-5f);
+    for (int i = 0; i < 30; ++i)
+        roll.Step(false, -JUMP_VELOCITY, dt, JUMP_VELOCITY, LAND);
+    assert(roll.u == 1.0f);
+    // Nunca volta: vy subindo de novo (empurrão da rampa) não desfaz a fase.
+    roll.Step(false, JUMP_VELOCITY, dt, JUMP_VELOCITY, LAND);
+    assert(roll.u == 1.0f);
+}
+
 int main()
 {
     Test_TrackStraightFrame();
@@ -4744,6 +4948,13 @@ int main()
     Test_CoinPickupEmitsEvent();
     Test_PowerupPickupEmitsEvent();
     Test_EventsResetAndBounded();
+    // Ciclo de corrida (animation.cpp)
+    Test_RunCycleParse();
+    Test_RunCycleSampleInterpolatesAndLoops();
+    Test_RunCycleEmptyAndNaN();
+    Test_ClipSampleClamped();
+    Test_MixAnglesShortestPath();
+    Test_JumpAnimPhases();
     printf("OK\n");
     return 0;
 }
