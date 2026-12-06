@@ -165,3 +165,44 @@ barreiras, rampas, o jogador e as paredes/portais dos túneis, deslizando ao lon
 (`scenery.cpp`), `CollectFreeCameraSolids`/`BuildingCollisionBox` (`main.cpp`); testes em
 `logic_tests` e o E2E `free_camera_collision`; o E2E `free_camera` sobe antes de voar (o jogador
 agora é sólido para a câmera).
+
+---
+
+## 2026-12-05 — Personagem novo em estilo cartoon
+
+**Ferramenta:** Claude Code (Claude Opus 5.5)
+
+**Prompt:**
+
+> a minha tarefa seria de trocar a aparencia do personagem, que esta num estilo meio minecraft, para
+> um estilo mais fiel ao Subway Surfers.
+
+(A IA explicou que não pode copiar personagens, modelos ou texturas do Subway Surfers e propôs um
+personagem **original** no mesmo estilo cartoon, gerado por código ou a partir de um modelo CC0.
+Resposta: "caminho 1, por favor." = gerar por código em `tools/gen_models.py`.)
+
+**Gerado:** `model_player()` em `tools/gen_models.py` gera `data/procedural/player.obj` (personagem
+original: cabeça grande, boné azul-petróleo e verde-limão, olhos grandes, fone de ouvido, moletom laranja com
+bolso canguru e cordões, mochila azul-petróleo, jeans com barra dobrada e tênis verde-limão), com as
+mesmas 6 partes que `DrawPlayer()` anima (`torso`, `head`, `leg-left/right`, `arm-left/right`; topo
+da AABB de braços/pernas = ombro/quadril) e 6 cores novas no atlas. `main.cpp` carrega o modelo novo
+com a textura `atlas.png`; o Kenney Blocky Characters foi removido (`data/FONTES.txt` atualizado).
+Novo cenário E2E `player_model` (câmera livre de frente, 3/4, lado e costas).
+
+Ajuste pedido em seguida, antes do commit:
+
+> Quero que o personagem utilize um bone
+
+**Gerado:** boné virado para a frente (copa azul-petróleo, aba e botão verde-limão, emblema redondo;
+`cap_dome()` e `player_head()` em `tools/gen_models.py`); as mechas espetadas e o arco do fone saem, o
+cabelo aparece nas laterais e na nuca, olhos e sobrancelhas descem um pouco para caber sob a aba.
+
+Segundo ajuste, antes do commit:
+
+> ok, eu acho ainda que a esta meio estranho a textura da  cabeca do personagem vendo de costas. realize
+> ajustes para melhorar este quesito.
+
+**Gerado:** o cabelo vira uma camada justa à cabeça só atrás e dos lados (`partial_ellipsoid()`, com a
+linha da nuca em curva, `hair_line()`), no lugar das esferas soltas e mechas; o boné (`player_cap()`)
+é inclinado para trás para cobrir a nuca e ganha, atrás, a abertura com a tira de regulagem e a fivela.
+Nova pose `back_head` (costas, na altura da cabeça) no E2E `player_model`.

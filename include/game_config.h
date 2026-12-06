@@ -14,12 +14,11 @@ const float JUMP_VELOCITY       = 11.0f;  // ~2 m de altura
 const float ROLL_DURATION       = 0.6f;   // s
 const float PLAYER_HEIGHT       = 1.8f;
 const float PLAYER_ROLL_HEIGHT  = 0.8f;
-// Caixa do jogador x modelo (Kenney character-b escalado para PLAYER_HEIGHT):
-// tronco 0.53 m de largura, com os braços 1.07 m, e 0.53 m de profundidade.
-// A meia-largura fica entre o tronco (0.27) e a ponta dos braços (0.53): numa
-// raspada lateral num trem o braço pode entrar ~13 cm na parede antes da morte
-// (aceito: o braço balança). A meia-profundidade casa com o modelo, para a
-// morte ocorrer quando o personagem encosta, não antes.
+// Caixa do jogador x modelo (data/procedural/player.obj, 1.8 m de altura):
+// tronco 0.4 m de largura, com os braços 0.66 m, e ~0.51 m de profundidade
+// (mochila atrás, bico do tênis à frente). A meia-largura (0.4) cobre o
+// personagem inteiro com folga de ~7 cm por lado; a meia-profundidade casa
+// com o modelo, para a morte ocorrer quando o personagem encosta, não antes.
 const float PLAYER_HALF_WIDTH   = 0.4f;
 const float PLAYER_HALF_DEPTH   = 0.27f;
 const float MAX_DT              = 0.05f;  // s

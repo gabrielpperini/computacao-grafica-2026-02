@@ -289,7 +289,6 @@ struct Textures
     GLuint metal;    // metal_plate (Poly Haven): trilhos
     GLuint atlas;    // data/procedural/atlas.png: barreiras, placa, moeda, power-ups
     GLuint train;    // Kenney Train Kit (colormap)
-    GLuint player;   // Kenney Blocky Characters (texture-b)
     GLuint city;     // Kenney City Kit Commercial (colormap): prédios
     GLuint roads;    // Kenney City Kit Roads (colormap): postes de luz
     GLuint brick;    // red_brick (Poly Haven): portais dos túneis e prédios de tijolo
@@ -298,7 +297,8 @@ struct Textures
 };
 Textures g_Tex;
 
-// Personagem (Kenney Blocky Characters, "character-b"): seis partes nomeadas
+// Personagem (data/procedural/player.obj, gerado por tools/gen_models.py,
+// model_player: original, estilo cartoon, textura atlas.png): seis partes nomeadas
 // no OBJ, desenhadas com uma hierarquia de matrizes (corpo -> braços/pernas
 // girando em torno do ombro/quadril). O modelo olha para +Z; o jogador corre
 // para -Z local (forward com heading 0), então gira 180 graus.
@@ -648,7 +648,6 @@ int main(int argc, char* argv[])
     g_Tex.metal   = LoadTextureImage("../../data/metal_plate_diff_1k.jpg");
     g_Tex.atlas   = LoadTextureImage("../../data/procedural/atlas.png");
     g_Tex.train   = LoadTextureImage("../../data/kenney/train-kit/Textures/colormap.png");
-    g_Tex.player  = LoadTextureImage("../../data/kenney/blocky-characters/Textures/texture-b.png");
     g_Tex.city    = LoadTextureImage("../../data/kenney/city-kit-commercial/Textures/colormap.png");
     g_Tex.roads   = LoadTextureImage("../../data/kenney/city-kit-roads/Textures/colormap.png");
     g_Tex.brick   = LoadTextureImage("../../data/red_brick_diff_1k.jpg");
@@ -660,8 +659,8 @@ int main(int argc, char* argv[])
     // matrizes de modelagem diferentes, reaproveitando o mesmo VAO.
     //
     // Personagem: partes "leg-left", "leg-right", "torso", "arm-left",
-    // "arm-right" e "head" (nomes do OBJ da Kenney), desenhadas separadas.
-    LoadObjToScene("../../data/kenney/blocky-characters/character-b.obj");
+    // "arm-right" e "head" (objetos do OBJ procedural), desenhadas separadas.
+    LoadObjToScene("../../data/procedural/player.obj");
     // Trem: três carros de metrô (cabine da frente, meio, cabine de trás).
     // As nervuras do teto são achatadas (veja TRAIN_ROOF_RIB_HEIGHT).
     const float train_max_y = TRAIN_MODEL_ROOF_Y + TRAIN_ROOF_RIB_HEIGHT;
@@ -1303,7 +1302,7 @@ void DrawPlayer(const Player& player, const TrackFrame& frame)
                           * Matrix_Rotate_X(angle[i])
                           * Matrix_Translate(-pivot.x, -pivot.y, -pivot.z);
         }
-        DrawObject(PARTS[i], model, PLAYER, g_Tex.player, UV_OBJ);
+        DrawObject(PARTS[i], model, PLAYER, g_Tex.atlas, UV_OBJ);
         PopMatrix(model); // volta para a matriz do corpo
     }
 }
