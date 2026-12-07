@@ -407,3 +407,25 @@ e `PLAYER_DRAW_CENTER_Z`), registrados em `CMakeLists.txt` (`SOURCES` e `logic_t
 `include/game_config.h` (`PLAYER_HALF_WIDTH` 0.42 e `PLAYER_HALF_DEPTH` 0.45, medidos no guri); testes
 `Test_PlayerPoseContinuous`, `Test_PlayerFitsCollisionBox`, `Test_RollBallRadius` e `Test_FeetNotBelowGround`
 e a faixa de `Test_PlayerBoxMatchesModel` atualizada em `tests/logic_tests.cpp`.
+
+---
+
+## 2026-12-07 — Animação esquelética, Tarefa 4: skinning na GPU e troca do personagem no jogo
+
+**Ferramenta:** Claude Code (Claude Opus 5.5), subagente por tarefa
+
+**Prompt:** brief da Tarefa 4 do plano `animacao-esqueletica` (skinning no vertex shader, personagens
+Protagonists da KayKit no lugar do personagem de partes rígidas, remoção do que ficou sem uso) e as decisões
+do coordenador (pose calculada uma vez por quadro e usada também no passe de sombra, contrato do desenho igual
+ao de `PoseVerticesMeters`, constantes duplicadas apagadas do `main.cpp`, cache por personagem, morte no meio
+do rolamento), copiados em `docs/prompts/animacao-esqueletica-task-4.md`.
+
+**Gerado:** `src/shader_vertex.glsl` (atributos `bone_ids`/`bone_weights`, uniforms `skinned` e
+`bone_matrices[MAX_BONES]`), `src/main.cpp` (`PlayerCharacter`, `g_Characters[2]`, `g_PlayerCharacter`,
+`LoadPlayerCharacter`, `ComputePlayerFrame`, novo `DrawPlayer`, `g_Tex.player`, `MAX_BONES` injetado por
+`LoadShader`, `skinned = 0` em `DrawObject`/`DrawDynamicStripMesh`), `src/player_pose.cpp` (cache dos pés por
+malha; morte no meio da cambalhota sem afundar no chão), `include/animation.h`/`src/animation.cpp` (sem
+`RunCycle`/`MixAngles`/`JointAngles`), `tests/logic_tests.cpp` (testes antigos removidos; caso "morte rolando"
+em `Test_FeetNotBelowGround`), `tools/gen_models.py` (sem `model_player`), `data/FONTES.txt`, comentário em
+`src/autotest.cpp`; apagados `data/procedural/player.obj`, as seis tabelas `data/kaykit/*.txt` e
+`tools/extract_run_cycle.py`.

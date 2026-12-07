@@ -4564,132 +4564,8 @@ void Test_EventsResetAndBounded()
 }
 
 // ---------------------------------------------------------------------------
-// Ciclo de corrida por quadros-chave (animation.cpp)
+// Estado das animações do jogador: pulo e desvio (animation.cpp)
 // ---------------------------------------------------------------------------
-
-// 4 quadros, 2 partes; a parte "b" dá a volta de -3.0 para +3.0 rad entre o
-// último quadro e o primeiro (caminho curto: passa por pi).
-static const char* RUN_CYCLE_SAMPLE =
-    "# comentario\n"
-    "run_cycle 4 2\n"
-    "a b\n"
-    "0.0  0.0 0.0 0.0   3.0 0.0 0.0\n"
-    "0.1  1.0 0.0 0.0   3.1 0.0 0.0\n"
-    "0.0  2.0 0.5 0.0  -3.1 0.0 0.0\n"
-    "-0.1 1.0 0.0 -0.5 -3.0 0.0 0.0\n";
-
-static void Test_RunCycleParse()
-{
-    RunCycle rc;
-    std::string error;
-    std::istringstream in(RUN_CYCLE_SAMPLE);
-    assert(rc.Parse(in, &error));
-    assert(rc.FrameCount() == 4 && rc.PartCount() == 2);
-    assert(rc.FindPart("a") == 0 && rc.FindPart("b") == 1 && rc.FindPart("c") == -1);
-
-    // Erros: cabeçalho, nomes e quadros faltando deixam o ciclo vazio.
-    const char* bad[] = {"", "ciclo 4 2\na b\n", "run_cycle 2 2\na\n",
-                         "run_cycle 2 1\na\n0 1 2 3\n", "run_cycle 2 1\na\n0 1 2\n0 1 2 3\n"};
-    for (int i = 0; i < 5; ++i)
-    {
-        std::istringstream b(bad[i]);
-        assert(!rc.Parse(b, &error));
-        assert(rc.Empty() && !error.empty());
-    }
-}
-
-static void Test_RunCycleSampleInterpolatesAndLoops()
-{
-    RunCycle rc;
-    std::string error;
-    std::istringstream in(RUN_CYCLE_SAMPLE);
-    assert(rc.Parse(in, &error));
-    std::vector<JointAngles> out;
-    float dy = 0.0f;
-
-    rc.Sample(0.0f, &out, &dy);  // quadro 0 exato
-    assert(out.size() == 2 && std::fabs(out[0].x) < 1e-6f && std::fabs(dy) < 1e-6f);
-    rc.Sample(0.125f, &out, &dy);  // meio do caminho entre os quadros 0 e 1
-    assert(std::fabs(out[0].x - 0.5f) < 1e-5f && std::fabs(dy - 0.05f) < 1e-5f);
-    rc.Sample(0.625f, &out, &dy);  // entre 2 e 3: y e z também interpolam
-    assert(std::fabs(out[0].x - 1.5f) < 1e-5f && std::fabs(out[0].y - 0.25f) < 1e-5f);
-    assert(std::fabs(out[0].z + 0.25f) < 1e-5f && std::fabs(dy + 0.05f) < 1e-5f);
-
-    // Só a parte fracionária importa (inclusive negativa): 1.125 e -0.875 = 0.125.
-    std::vector<JointAngles> again;
-    rc.Sample(1.125f, &again, NULL);
-    assert(std::fabs(again[0].x - 0.5f) < 1e-5f);
-    rc.Sample(-0.875f, &again, NULL);
-    assert(std::fabs(again[0].x - 0.5f) < 1e-5f);
-
-    // O ciclo fecha: perto do fim volta suavemente ao quadro 0.
-    rc.Sample(0.999f, &out, NULL);
-    assert(std::fabs(out[0].x - 0.004f) < 1e-3f);
-
-    // Ângulo que "dá a volta" (3.1 -> -3.1 e -3.0 -> 3.0): interpola pelo
-    // caminho curto, perto de pi, nunca passando por 0.
-    for (float c = 0.25f; c < 1.0f; c += 0.01f)
-    {
-        rc.Sample(c, &out, NULL);
-        assert(std::fabs(std::cos(out[1].x) + 1.0f) < 0.02f);
-    }
-}
-
-static void Test_RunCycleEmptyAndNaN()
-{
-    RunCycle rc;
-    std::vector<JointAngles> out(3);
-    float dy = 1.0f;
-    rc.Sample(0.3f, &out, &dy);  // vazio: nenhuma parte, dy = 0
-    assert(out.empty() && dy == 0.0f);
-    std::string error;
-    std::istringstream in(RUN_CYCLE_SAMPLE);
-    assert(rc.Parse(in, &error));
-    rc.Sample(std::nanf(""), &out, &dy);  // fase inválida: ângulos zerados
-    assert(out.size() == 2 && out[0].x == 0.0f && dy == 0.0f);
-}
-
-// Trecho não cíclico (pulo): t = 0 e t = 1 são o primeiro e o último quadro,
-// sem voltar ao começo; fora de [0, 1] e NaN ficam na ponta.
-static void Test_ClipSampleClamped()
-{
-    const char* text = "clip 3 1\nleg\n0 0 0 0\n0 1 0 0\n0 3 0 0\n";
-    RunCycle rc;
-    std::string error;
-    std::istringstream in(text);
-    assert(rc.Parse(in, &error));
-    std::vector<JointAngles> out;
-    rc.SampleClamped(0.0f, &out);
-    assert(out.size() == 1 && std::fabs(out[0].x) < 1e-6f);
-    rc.SampleClamped(0.25f, &out);  // meio do 1º trecho
-    assert(std::fabs(out[0].x - 0.5f) < 1e-5f);
-    rc.SampleClamped(0.75f, &out);  // meio do 2º trecho
-    assert(std::fabs(out[0].x - 2.0f) < 1e-5f);
-    rc.SampleClamped(1.0f, &out);   // último quadro (não volta ao 1º)
-    assert(std::fabs(out[0].x - 3.0f) < 1e-5f);
-    rc.SampleClamped(7.0f, &out);
-    assert(std::fabs(out[0].x - 3.0f) < 1e-5f);
-    rc.SampleClamped(-2.0f, &out);
-    assert(std::fabs(out[0].x) < 1e-6f);
-    rc.SampleClamped(std::nanf(""), &out);
-    assert(std::fabs(out[0].x) < 1e-6f);
-    // Cabeçalho desconhecido é rejeitado.
-    std::istringstream bad("loop 3 1\nleg\n0 0 0 0\n0 1 0 0\n0 3 0 0\n");
-    assert(!rc.Parse(bad, &error) && rc.Empty());
-}
-
-// Mistura de ângulos pelo caminho mais curto (3.0 e -3.0 rad estão a 0.28
-// rad um do outro, passando por pi).
-static void Test_MixAnglesShortestPath()
-{
-    const JointAngles a = {3.0f, 0.0f, 1.0f};
-    const JointAngles b = {-3.0f, 0.0f, 2.0f};
-    const JointAngles m = MixAngles(a, b, 0.5f);
-    assert(std::fabs(std::fabs(m.x) - 3.14159265f) < 1e-4f);
-    assert(std::fabs(m.z - 1.5f) < 1e-6f);
-    const JointAngles e0 = MixAngles(a, b, 0.0f);
-    assert(e0.x == a.x && e0.z == a.z);
-}
 
 // Fase do voo pela velocidade vertical e estados de decolagem/pouso.
 static void Test_JumpAnimPhases()
@@ -4807,30 +4683,6 @@ static void Test_LaneAnimLean()
         most = std::min(most, lane.lean);
     }
     assert(most == -1.0f && lane.lean == 0.0f && game.player.x == -LANE_WIDTH);
-}
-
-// Coluna opcional dz (game over): "dz" no cabeçalho, cada quadro com dy dz;
-// SampleClamped interpola os dois. Sem a coluna, dz = 0; token estranho falha.
-static void Test_ClipHipDz()
-{
-    RunCycle rc;
-    std::string error;
-    std::istringstream in("clip 2 1 dz\nleg\n0 0 0.5 0 0\n-0.4 -0.8 1.5 0 0\n");
-    assert(rc.Parse(in, &error));
-    std::vector<JointAngles> out;
-    float dy = 9.0f, dz = 9.0f;
-    rc.SampleClamped(0.5f, &out, &dy, &dz);
-    assert(std::fabs(dy + 0.2f) < 1e-5f && std::fabs(dz + 0.4f) < 1e-5f && std::fabs(out[0].x - 1.0f) < 1e-5f);
-    rc.SampleClamped(1.0f, &out, &dy, &dz);
-    assert(std::fabs(dy + 0.4f) < 1e-5f && std::fabs(dz + 0.8f) < 1e-5f);
-    std::istringstream plain("clip 2 1\nleg\n0.1 0.5 0 0\n0.3 1.5 0 0\n");
-    assert(rc.Parse(plain, &error));
-    rc.SampleClamped(0.5f, &out, &dy, &dz);
-    assert(std::fabs(dy - 0.2f) < 1e-5f && dz == 0.0f);
-    std::istringstream bad("clip 2 1 dx\nleg\n0 0 0 0\n0 0 0 0\n");
-    assert(!rc.Parse(bad, &error) && rc.Empty());
-    std::istringstream short_row("clip 2 1 dz\nleg\n0 0 0 0 0\n0 0 0 0\n");  // falta um número
-    assert(!rc.Parse(short_row, &error) && rc.Empty());
 }
 
 // ------------------------------------------------- Esqueleto (skeleton.cpp)
@@ -5353,7 +5205,7 @@ void Test_FeetNotBelowGround()
         const TestCharacter& c = LoadTestCharacter(ci);
         std::vector<glm::vec3> p;
         PlayerPoseOutput o;
-        float lowest[3] = {1e9f, 1e9f, 1e9f};
+        float lowest[4] = {1e9f, 1e9f, 1e9f, 1e9f};
         for (int i = 0; i <= 30; ++i) {
             // pouso
             PlayerPoseInput in = RunInput(0.3f * i);
@@ -5375,10 +5227,20 @@ void Test_FeetNotBelowGround()
             ComputePlayerPose(c.mesh, c.clips, in, &o);
             PoseVerticesMeters(c, o, &p);
             for (size_t v = 0; v < p.size(); ++v) lowest[2] = std::min(lowest[2], p[v].y);
+            // morte no meio da cambalhota (o corpo ainda girado em volta da bola)
+            for (int j = 0; j <= 10; ++j) {
+                in = RunInput(0.3f * i);
+                in.roll_phase = 0.1f * j;
+                in.dead = true;
+                in.death_time = 0.5f * i / 30.0f;
+                ComputePlayerPose(c.mesh, c.clips, in, &o);
+                PoseVerticesMeters(c, o, &p);
+                for (size_t v = 0; v < p.size(); ++v) lowest[3] = std::min(lowest[3], p[v].y);
+            }
         }
-        printf("Test_FeetNotBelowGround[%d]: y min pouso %.3f, desvio %.3f, morte %.3f m\n",
-               ci, lowest[0], lowest[1], lowest[2]);
-        for (int k = 0; k < 3; ++k) assert(lowest[k] >= -0.02f);
+        printf("Test_FeetNotBelowGround[%d]: y min pouso %.3f, desvio %.3f, morte %.3f, morte rolando %.3f m\n",
+               ci, lowest[0], lowest[1], lowest[2], lowest[3]);
+        for (int k = 0; k < 4; ++k) assert(lowest[k] >= -0.02f);
     }
 }
 
@@ -5570,15 +5432,9 @@ int main()
     Test_CoinPickupEmitsEvent();
     Test_PowerupPickupEmitsEvent();
     Test_EventsResetAndBounded();
-    // Ciclo de corrida (animation.cpp)
-    Test_RunCycleParse();
-    Test_RunCycleSampleInterpolatesAndLoops();
-    Test_RunCycleEmptyAndNaN();
-    Test_ClipSampleClamped();
-    Test_MixAnglesShortestPath();
+    // Estado das animações (animation.cpp)
     Test_JumpAnimPhases();
     Test_LaneAnimLean();
-    Test_ClipHipDz();
     // Esqueleto (skeleton.cpp)
     Test_QuatToMatrixMatchesAxisAngle();
     Test_SlerpShortestPathAndEnds();

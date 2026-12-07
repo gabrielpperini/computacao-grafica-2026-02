@@ -5,11 +5,22 @@
 layout (location = 0) in vec4 model_coefficients;
 layout (location = 1) in vec4 normal_coefficients;
 layout (location = 2) in vec2 texture_coefficients;
+// Skinning (só o personagem, skinned != 0): até 4 juntas por vértice, com os
+// pesos (somam 1). Veja LoadPlayerCharacter() em "main.cpp".
+layout (location = 3) in uvec4 bone_ids;
+layout (location = 4) in vec4 bone_weights;
 
 // Matrizes computadas no código C++ e enviadas para a GPU
 uniform mat4 model;
 uniform mat4 view;
 uniform mat4 projection;
+
+// Animação esquelética: com skinned != 0, o vértice é levado pela soma
+// ponderada das matrizes de pele das suas juntas, S = Σ wᵢ·bone_matrices[idᵢ]
+// (matriz de pele = global da junta na pose · inversa da global no bind),
+// antes de "model". MAX_BONES vem do C++ (LoadShader() insere o #define).
+uniform int skinned;
+uniform mat4 bone_matrices[MAX_BONES];
 
 // Posição da câmera em coordenadas de mundo (w = 1), calculada uma vez por
 // quadro no C++ (Revisão final, item 4: antes era inverse(view) por vértice).
@@ -208,7 +219,20 @@ void main()
     // deste Vertex Shader, a placa de vídeo (GPU) fará a divisão por W. Veja
     // slides 41-67 e 69-86 do documento Aula_09_Projecoes.pdf.
 
-    gl_Position = projection * view * model * model_coefficients;
+    // Skinning: posição e normal no espaço do modelo, já na pose animada.
+    vec4 p_model = model_coefficients;
+    vec4 n_model = normal_coefficients;
+    if ( skinned != 0 )
+    {
+        mat4 S = bone_weights.x * bone_matrices[bone_ids.x]
+               + bone_weights.y * bone_matrices[bone_ids.y]
+               + bone_weights.z * bone_matrices[bone_ids.z]
+               + bone_weights.w * bone_matrices[bone_ids.w];
+        p_model = S * model_coefficients;
+        n_model = vec4(normalize(mat3(S) * normal_coefficients.xyz), 0.0);
+    }
+
+    gl_Position = projection * view * model * p_model;
 
     // Como as variáveis acima  (tipo vec4) são vetores com 4 coeficientes,
     // também é possível acessar e modificar cada coeficiente de maneira
@@ -225,19 +249,19 @@ void main()
     // rasterizador para gerar atributos únicos para cada fragmento gerado.
 
     // Posição do vértice atual no sistema de coordenadas global (World).
-    position_world = model * model_coefficients;
+    position_world = model * p_model;
 
     // Posição do vértice atual no sistema de coordenadas local do modelo.
-    position_model = model_coefficients;
+    position_model = p_model;
 
     // Normal do vértice atual no sistema de coordenadas global (World).
     // Veja slides 123-151 do documento Aula_07_Transformacoes_Geometricas_3D.pdf.
-    normal = inverse(transpose(model)) * normal_coefficients;
+    normal = inverse(transpose(model)) * n_model;
     normal.w = 0.0;
 
     // Normal do vértice no sistema de coordenadas local do modelo (usada pela
     // projeção de textura UV_BOX em shader_fragment.glsl).
-    normal_model = normal_coefficients;
+    normal_model = n_model;
 
     // Coordenadas de textura obtidas do arquivo OBJ (se existirem!)
     texcoords = texture_coefficients;

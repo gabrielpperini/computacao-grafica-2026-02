@@ -71,7 +71,7 @@ const float TUCK_THIGH     = -2.37f; // coxas junto ao peito
 const float TUCK_SHIN      = 0.95f; // dobra os joelhos
 const float TUCK_ARM       = -1.17f; // braços à frente
 
-// Trechos dos clipes (s), os mesmos de tools/extract_run_cycle.py.
+// Trechos dos clipes (s) usados de cada animação da KayKit.
 const float RUN_CLIP_END        = 0.8f;  // Running_A 0..0.8 s = uma volta de g_RunPhase
 const float JUMP_AIR_START_U    = 0.30f; // u em [0, 0.30): Jump_Start 0.25 -> 0.50 s
 const float JUMP_AIR_IDLE_U     = 0.75f; // u em [0.30, 0.75): Jump_Idle 0 -> 0.55 s; depois Jump_Land 0 -> 0.15 s

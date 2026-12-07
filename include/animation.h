@@ -1,74 +1,9 @@
 #ifndef ANIMATION_H
 #define ANIMATION_H
 
-// Animações por quadros-chave (sem OpenGL; testado em logic_tests).
-//
-// As tabelas vêm de data/kaykit/*.txt, geradas por tools/extract_run_cycle.py
-// a partir da KayKit Character Animations (CC0): para cada quadro, a variação
-// de altura do quadril e, para cada parte do personagem, ângulos (x, y, z) em
-// radianos com R = Rz(z) * Ry(y) * Rx(x), relativos à parte-mãe.
-//   - run_cycle.txt ("Running_A", cabeçalho run_cycle): ciclo fechado (depois
-//     do último quadro vem o primeiro), amostrado com Sample();
-//   - jump_air.txt e jump_land.txt (trechos de Jump_Start/Idle/Land,
-//     cabeçalho clip): trechos com começo e fim, amostrados com SampleClamped();
-//   - dodge_left.txt e dodge_right.txt (trechos de Dodge_Left/Right, clip):
-//     da corrida ao desvio completo para cada lado, na troca de faixa;
-//   - death.txt (trecho de Death_A, clip com "dz"): a queda do game over. Com
-//     "dz" no fim do cabeçalho, cada quadro traz também o deslocamento do
-//     quadril para a frente (depois do dy).
-// Nos dois casos a interpolação entre quadros é linear.
-
-#include <istream>
-#include <string>
-#include <vector>
-
-struct JointAngles
-{
-    float x, y, z;
-};
-
-class RunCycle
-{
-public:
-    RunCycle() : frames_(0), parts_(0), has_dz_(false) {}
-
-    // Lê a tabela (linhas iniciadas por '#' são comentários). Em caso de erro
-    // devolve false, preenche *error e deixa o ciclo vazio.
-    bool Parse(std::istream& in, std::string* error);
-    bool LoadFile(const std::string& path, std::string* error);
-
-    bool Empty() const { return frames_ == 0; }
-    int  FrameCount() const { return frames_; }
-    int  PartCount() const { return parts_; }
-
-    // Índice da parte com esse nome, ou -1.
-    int FindPart(const std::string& name) const;
-
-    // Trecho não cíclico: t em [0, 1] vai do primeiro ao último quadro (fora
-    // disso, fica no quadro da ponta; NaN = primeiro quadro). hip_dy e hip_dz
-    // (se não forem NULL) recebem o deslocamento do quadril (0 sem a coluna).
-    void SampleClamped(float t, std::vector<JointAngles>* out, float* hip_dy = NULL,
-                       float* hip_dz = NULL) const;
-
-    // Amostra o ciclo em 'cycles' voltas (qualquer real: só a parte
-    // fracionária importa). out recebe PartCount() ângulos; hip_dy (se não
-    // for NULL), a variação de altura do quadril em metros do modelo. Cada
-    // ângulo é interpolado pelo caminho mais curto (sem dar a volta de 2*pi).
-    void Sample(float cycles, std::vector<JointAngles>* out, float* hip_dy) const;
-
-private:
-    int frames_;
-    int parts_;
-    std::vector<std::string> names_;
-    bool has_dz_;
-    std::vector<float> hip_dy_;        // [quadro]
-    std::vector<float> hip_dz_;        // [quadro] (zeros sem a coluna dz)
-    std::vector<JointAngles> angles_;  // [quadro * parts_ + parte]
-};
-
-// a + (b - a) * t ângulo a ângulo, pelo caminho mais curto (tabelas
-// diferentes podem guardar o mesmo ângulo com 2*pi de diferença).
-JointAngles MixAngles(const JointAngles& a, const JointAngles& b, float t);
+// Estado das animações do jogador (sem OpenGL; testado em logic_tests): em
+// que ponto do pulo ele está e quanto tomba na troca de faixa. A pose em si
+// (clipes da KayKit no esqueleto do personagem) é montada em player_pose.cpp.
 
 // Pulo: em que ponto do voo o jogador está e há quanto tempo pousou.
 //

@@ -90,6 +90,62 @@ float LowestVertex(const SkinnedMeshData& m, const Pose& p, const std::vector<in
     return lo;
 }
 
+// Menor y de todos os vértices desenhados: posados, somados ao lift e girados
+// de `spin` em torno do X do modelo passando por `center` (como no desenho).
+float LowestVertexSpun(const SkinnedMeshData& m, const Pose& p, float lift, float spin, const glm::vec3& center)
+{
+    std::vector<glm::mat4> g, skin;
+    GlobalMatrices(m.skeleton, p, &g);
+    SkinMatrices(m.skeleton, g, &skin);
+    const float cs = std::cos(spin), sn = std::sin(spin);
+    float lo = 1e30f;
+    for (size_t v = 0; v < m.positions.size() / 3; ++v) {
+        const glm::vec4 x(m.positions[3 * v], m.positions[3 * v + 1], m.positions[3 * v + 2], 1.0f);
+        glm::vec4 q(0.0f);
+        for (int k = 0; k < 4; ++k) {
+            const float w = m.weights[4 * v + k];
+            if (w > 0.0f) q += w * (skin[m.joints[4 * v + k]] * x);
+        }
+        const float y = q.y + lift - center.y, z = q.z - center.z;
+        lo = std::min(lo, center.y + cs * y - sn * z);
+    }
+    return lo;
+}
+
+// Pés de cada malha, calculados uma vez (não mudam entre quadros): vértices
+// cujo osso de maior peso é foot.* ou toes.*, e a altura do mais baixo deles
+// na pose de repouso ("no chão"). Guardados pelo endereço da malha (cada
+// personagem do jogo e dos testes vive o programa inteiro); o número de
+// vértices confere que é a mesma malha.
+struct FeetCache {
+    const SkinnedMeshData* mesh;
+    size_t vertex_count;
+    std::vector<int> feet;
+    float rest_feet;
+};
+
+const FeetCache& FeetOf(const SkinnedMeshData& mesh)
+{
+    static std::vector<FeetCache> cache;
+    const size_t n = mesh.positions.size() / 3;
+    for (size_t i = 0; i < cache.size(); ++i)
+        if (cache[i].mesh == &mesh && cache[i].vertex_count == n) return cache[i];
+    FeetCache fc;
+    fc.mesh = &mesh;
+    fc.vertex_count = n;
+    const Skeleton& s = mesh.skeleton;
+    std::vector<int> foot_joints;
+    const char* const foot_names[4] = {"foot.l", "foot.r", "toes.l", "toes.r"};
+    for (int i = 0; i < 4; ++i)
+        if (s.Find(foot_names[i]) >= 0) foot_joints.push_back(s.Find(foot_names[i]));
+    for (size_t v = 0; v < n; ++v)
+        if (std::find(foot_joints.begin(), foot_joints.end(), DominantJoint(mesh, v)) != foot_joints.end())
+            fc.feet.push_back((int)v);
+    fc.rest_feet = LowestVertex(mesh, RestPose(s), &fc.feet);
+    cache.push_back(fc);
+    return cache.back();
+}
+
 // Gira a junta em torno do X do modelo, com as matrizes globais da pose atual.
 void RotateX(const Skeleton& s, Pose* p, int joint, float angle)
 {
@@ -158,16 +214,9 @@ float PlayerModelScale(const SkinnedMeshData& m)
 void ComputePlayerPose(const SkinnedMeshData& mesh, const PlayerClips& c, const PlayerPoseInput& in, PlayerPoseOutput* out)
 {
     const Skeleton& s = mesh.skeleton;
-    // Pés: vértices cujo osso de maior peso é foot.* ou toes.*; "no chão" =
-    // o mais baixo deles na altura de repouso.
-    std::vector<int> foot_joints, feet;
-    const char* const foot_names[4] = {"foot.l", "foot.r", "toes.l", "toes.r"};
-    for (int i = 0; i < 4; ++i)
-        if (s.Find(foot_names[i]) >= 0) foot_joints.push_back(s.Find(foot_names[i]));
-    for (size_t v = 0; v < mesh.positions.size() / 3; ++v)
-        if (std::find(foot_joints.begin(), foot_joints.end(), DominantJoint(mesh, v)) != foot_joints.end())
-            feet.push_back((int)v);
-    const float rest_feet = LowestVertex(mesh, RestPose(s), &feet);
+    const FeetCache& fc = FeetOf(mesh);
+    const std::vector<int>& feet = fc.feet;
+    const float rest_feet = fc.rest_feet;
     // Subida que põe o ponto mais baixo dos pés da pose na altura de repouso.
     auto feet_on_ground = [&](const Pose& p) { return rest_feet - LowestVertex(mesh, p, &feet); };
 
@@ -239,8 +288,11 @@ void ComputePlayerPose(const SkinnedMeshData& mesh, const PlayerClips& c, const 
     const float p = rolling ? std::min(in.roll_phase, 1.0f) : 0.0f;
     const float tuck = (rolling ? SmoothStep01(0.0f, ROLL_TUCK_IN, p) * (1.0f - SmoothStep01(ROLL_TUCK_OUT, 1.0f, p)) : 0.0f)
                      * (1.0f - death_w);
-    const float spin = (rolling ? 6.2831853f * SmoothStep01(ROLL_SPIN_START, ROLL_SPIN_END, p) : 0.0f)
-                     * (1.0f - death_w);
+    // Na morte o giro volta a 0 pelo caminho mais curto (|giro| <= pi): quem
+    // morre no fim da cambalhota não dá uma volta inteira para trás.
+    float spin = rolling ? 6.2831853f * SmoothStep01(ROLL_SPIN_START, ROLL_SPIN_END, p) : 0.0f;
+    if (in.dead && spin > 3.14159265f) spin -= 6.2831853f;
+    spin *= 1.0f - death_w;
     if (tuck > 0.0f)
         BlendPoses(pose, TuckPose(s, c), tuck, &pose);
     // O ponto (0, ROLL_CENTER_Y, ROLL_CENTER_Z) da pose encolhida vai para a
@@ -256,6 +308,16 @@ void ComputePlayerPose(const SkinnedMeshData& mesh, const PlayerClips& c, const 
         lift += (death_lift - lift) * death_w;
         // Na mistura, a pose intermediária também não entra no chão.
         lift = std::max(lift, -LowestVertex(mesh, pose, NULL));
+        // Morreu rolando: o corpo ainda está girado em torno do centro da
+        // bola; sobe tudo (lift e centro juntos) até o vértice mais baixo,
+        // já girado, ficar no chão.
+        if (spin != 0.0f) {
+            const float below = -LowestVertexSpun(mesh, pose, lift, spin, center);
+            if (below > 0.0f) {
+                lift += below;
+                center.y += below;
+            }
+        }
     }
 
     out->pose = pose;

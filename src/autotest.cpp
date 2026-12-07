@@ -2136,7 +2136,7 @@ static bool Check_visual_audit(std::string* why)
     return true;
 }
 
-// player_model (personagem cartoon, data/procedural/player.obj): sem spawn, C
+// player_model (personagem da KayKit, g_Characters[g_PlayerCharacter]): sem spawn, C
 // liga a câmera livre e o hook a põe em volta do jogador parado (frente, 3/4,
 // lado e costas, por cima), uma pose a cada PLAYER_POSE_TIME s, com a câmera a
 // ~2.5 m dele. Uma foto por pose, para inspecionar o modelo (rosto, partes
