@@ -12,6 +12,8 @@ set(SOURCES
   src/collisions.cpp
   src/bezier.cpp
   src/skeleton.cpp
+  src/cgltf.cpp
+  src/gltf_character.cpp
   src/track.cpp
   src/game.cpp
   src/camera.cpp
@@ -79,14 +81,14 @@ endforeach()
 
 add_executable(${EXECUTABLE_NAME} ${SOURCES} ${IMGUI_SOURCES})
 
-target_include_directories(${EXECUTABLE_NAME} BEFORE PRIVATE ${PROJECT_SOURCE_DIR}/include
+target_include_directories(${EXECUTABLE_NAME} BEFORE PRIVATE ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/third_party/cgltf
   ${PROJECT_SOURCE_DIR}/third_party/imgui ${PROJECT_SOURCE_DIR}/third_party/imgui/backends)
 
 # Testes unitários da lógica do jogo (sem OpenGL/GLFW).
 # Compile com: cmake --build build --target logic_tests
 add_executable(logic_tests tests/logic_tests.cpp src/collisions.cpp src/bezier.cpp src/track.cpp src/game.cpp
-  src/camera.cpp src/scenery.cpp src/particles.cpp src/animation.cpp src/skeleton.cpp)
-target_include_directories(logic_tests BEFORE PRIVATE ${PROJECT_SOURCE_DIR}/include)
+  src/camera.cpp src/scenery.cpp src/particles.cpp src/animation.cpp src/skeleton.cpp src/cgltf.cpp src/gltf_character.cpp)
+target_include_directories(logic_tests BEFORE PRIVATE ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/third_party/cgltf)
 
 if(WIN32)
 

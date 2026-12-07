@@ -21,6 +21,7 @@
 #include "collisions.h"
 #include "game.h"
 #include "game_config.h"
+#include "gltf_character.h"
 #include "particles.h"
 #include "scenery.h"
 #include "skeleton.h"
@@ -4991,6 +4992,136 @@ void Test_RotateJointInModelSpace()
     assert(near(d0, glm::vec4(r0.x, -r0.z, r0.y, 0.f), 1e-4f));
 }
 
+
+// ----------------------------------------------- Leitor de glTF (gltf_character)
+
+// Os logic_tests rodam da raiz do repositório ou de bin/<plataforma>.
+static std::string DataPath(const std::string& rel)
+{
+    FILE* f = fopen(rel.c_str(), "rb");
+    if (f) { fclose(f); return rel; }
+    return "../../" + rel;
+}
+
+static bool Near(float a, float b, float eps) { return std::fabs(a - b) < eps; }
+
+static void CheckWeightsNormalized(const SkinnedMeshData& m)
+{
+    for (size_t v = 0; v < m.weights.size() / 4; ++v)
+        assert(Near(m.weights[4*v] + m.weights[4*v+1] + m.weights[4*v+2] + m.weights[4*v+3], 1.f, 1e-3f));
+}
+
+void Test_LoadProtagonistB()
+{
+    SkinnedMeshData m; std::string err;
+    bool ok = LoadSkinnedCharacter(DataPath("data/kaykit/protagonists/Protagonist_B.glb"), &m, &err);
+    if (!ok) fprintf(stderr, "LoadSkinnedCharacter: %s\n", err.c_str());
+    assert(ok);
+    assert(m.skeleton.names.size() == 23 && m.skeleton.Find("hips") >= 0 && m.skeleton.Find("head") >= 0);
+    assert(m.skeleton.parent.size() == 23 && m.skeleton.rest.size() == 23 && m.skeleton.inverse_bind.size() == 23);
+    for (size_t i = 0; i < m.skeleton.parent.size(); ++i) assert(m.skeleton.parent[i] < (int)i);
+    assert(m.indices.size() / 3 == 7842);
+    size_t nv = m.positions.size() / 3;
+    assert(nv > 0 && m.normals.size() == nv * 3 && m.uvs.size() == nv * 2 &&
+           m.joints.size() == nv * 4 && m.weights.size() == nv * 4);
+    for (size_t i = 0; i < m.indices.size(); ++i) assert(m.indices[i] < nv);
+    for (size_t i = 0; i < m.joints.size(); ++i) assert(m.joints[i] < 23);
+    assert(Near(m.bbox_min.y, 0.f, 0.02f) && Near(m.bbox_max.y, 2.32f, 0.02f));
+    CheckWeightsNormalized(m);
+    // Na pose de repouso as matrizes de pele são a identidade (a malha está no espaço do bind).
+    std::vector<glm::mat4> g, sk;
+    GlobalMatrices(m.skeleton, RestPose(m.skeleton), &g);
+    SkinMatrices(m.skeleton, g, &sk);
+    for (size_t j = 0; j < sk.size(); ++j)
+        for (int c = 0; c < 4; ++c)
+            for (int r = 0; r < 4; ++r)
+                assert(Near(sk[j][c][r], c == r ? 1.f : 0.f, 1e-3f));
+}
+
+void Test_LoadProtagonistA()
+{
+    SkinnedMeshData a, b; std::string err;
+    bool ok = LoadSkinnedCharacter(DataPath("data/kaykit/protagonists/Protagonist_A.glb"), &a, &err);
+    if (!ok) fprintf(stderr, "LoadSkinnedCharacter: %s\n", err.c_str());
+    assert(ok);
+    assert(LoadSkinnedCharacter(DataPath("data/kaykit/protagonists/Protagonist_B.glb"), &b, &err));
+    // mesmo esqueleto de 23 juntas (mesmos nomes do B; a ordem das juntas pode diferir: os clipes
+    // são ligados por nome, então LoadClips precisa ser chamado com o esqueleto de cada personagem)
+    assert(a.skeleton.names.size() == 23);
+    std::vector<std::string> na = a.skeleton.names, nb = b.skeleton.names;
+    std::sort(na.begin(), na.end()); std::sort(nb.begin(), nb.end());
+    assert(na == nb);
+    for (size_t i = 0; i < a.skeleton.parent.size(); ++i) assert(a.skeleton.parent[i] < (int)i);
+    // 8730 triângulos: as lentes (material "glass") ficam de fora
+    assert(a.indices.size() / 3 == 8730);
+    size_t nv = a.positions.size() / 3;
+    for (size_t i = 0; i < a.indices.size(); ++i) assert(a.indices[i] < nv);
+    assert(Near(a.bbox_min.y, 0.f, 0.02f) && Near(a.bbox_max.y, 2.33f, 0.02f));
+    CheckWeightsNormalized(a);
+    // arquivo inexistente: false com mensagem
+    SkinnedMeshData x; std::string e2;
+    assert(!LoadSkinnedCharacter(DataPath("data/kaykit/protagonists/nao_existe.glb"), &x, &e2) && !e2.empty());
+}
+
+void Test_LoadPlayerClips()
+{
+    SkinnedMeshData m; std::string err;
+    assert(LoadSkinnedCharacter(DataPath("data/kaykit/protagonists/Protagonist_B.glb"), &m, &err));
+    const char* names[] = {"Running_A", "Jump_Start", "Jump_Idle", "Jump_Land"};
+    const float durs[] = {0.80f, 0.60f, 1.07f, 0.67f};
+    std::vector<std::string> n(names, names + 4);
+    std::vector<AnimationClip> basic;
+    bool ok = LoadClips(DataPath("data/kaykit/character-animations/Rig_Medium_MovementBasic.glb"), m.skeleton, n, &basic, &err);
+    if (!ok) fprintf(stderr, "LoadClips: %s\n", err.c_str());
+    assert(ok && basic.size() == 4);
+    std::vector<AnimationClip> adv, gen;
+    std::vector<std::string> n2; n2.push_back("Dodge_Left"); n2.push_back("Dodge_Right");
+    assert(LoadClips(DataPath("data/kaykit/character-animations/Rig_Medium_MovementAdvanced.glb"), m.skeleton, n2, &adv, &err));
+    std::vector<std::string> n3(1, "Death_A");
+    assert(LoadClips(DataPath("data/kaykit/character-animations/Rig_Medium_General.glb"), m.skeleton, n3, &gen, &err));
+    assert(adv.size() == 2 && gen.size() == 1);
+    std::vector<AnimationClip> all = basic;
+    all.insert(all.end(), adv.begin(), adv.end());
+    all.insert(all.end(), gen.begin(), gen.end());
+    const float want[] = {0.80f, 0.60f, 1.07f, 0.67f, 0.40f, 0.40f, 0.80f};
+    (void)durs;
+    const char* wn[] = {"Running_A", "Jump_Start", "Jump_Idle", "Jump_Land", "Dodge_Left", "Dodge_Right", "Death_A"};
+    int root = m.skeleton.Find("root");
+    for (size_t i = 0; i < all.size(); ++i) {
+        assert(all[i].name == wn[i]);
+        assert(Near(all[i].duration, want[i], 0.01f));
+        assert(!all[i].channels.empty());
+        for (size_t c = 0; c < all[i].channels.size(); ++c) {
+            const Channel& ch = all[i].channels[c];
+            assert(ch.joint >= 0 && ch.joint < (int)m.skeleton.names.size());
+            assert(!ch.times.empty() && ch.times.size() == ch.values.size());
+            assert(!(ch.joint == root && ch.path == Channel::TRANSLATION));
+        }
+    }
+    // a corrida anima rotação no quadril e nos membros
+    bool hips_rot = false;
+    for (size_t c = 0; c < all[0].channels.size(); ++c)
+        if (all[0].channels[c].joint == m.skeleton.Find("hips") && all[0].channels[c].path == Channel::ROTATION) hips_rot = true;
+    assert(hips_rot);
+    // os canais seguem o esqueleto de cada personagem (a ordem das juntas do A difere da do B)
+    SkinnedMeshData ma;
+    assert(LoadSkinnedCharacter(DataPath("data/kaykit/protagonists/Protagonist_A.glb"), &ma, &err));
+    std::vector<std::string> run(1, "Running_A");
+    std::vector<AnimationClip> ra;
+    assert(LoadClips(DataPath("data/kaykit/character-animations/Rig_Medium_MovementBasic.glb"), ma.skeleton, run, &ra, &err));
+    assert(ra.size() == 1 && ra[0].channels.size() == all[0].channels.size());
+    for (size_t c = 0; c < ra[0].channels.size(); ++c)
+        assert(ma.skeleton.names[ra[0].channels[c].joint] == m.skeleton.names[all[0].channels[c].joint]);
+    // ordem pedida e nome inexistente
+    std::vector<std::string> rev; rev.push_back("Jump_Land"); rev.push_back("Running_A");
+    std::vector<AnimationClip> r;
+    assert(LoadClips(DataPath("data/kaykit/character-animations/Rig_Medium_MovementBasic.glb"), m.skeleton, rev, &r, &err));
+    assert(r.size() == 2 && r[0].name == "Jump_Land" && r[1].name == "Running_A");
+    std::vector<std::string> bad(1, "NaoExiste");
+    std::vector<AnimationClip> r2; std::string e2;
+    assert(!LoadClips(DataPath("data/kaykit/character-animations/Rig_Medium_MovementBasic.glb"), m.skeleton, bad, &r2, &e2) && !e2.empty());
+}
+
 int main()
 {
     Test_TrackStraightFrame();
@@ -5195,6 +5326,10 @@ int main()
     Test_GlobalAndSkinMatricesOfChain();
     Test_BlendPoses();
     Test_RotateJointInModelSpace();
+    // Leitor de glTF (gltf_character.cpp)
+    Test_LoadProtagonistB();
+    Test_LoadProtagonistA();
+    Test_LoadPlayerClips();
     printf("OK\n");
     return 0;
 }

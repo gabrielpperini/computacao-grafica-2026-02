@@ -40,6 +40,14 @@ kaykit/dodge_left.txt          idem, trechos do desvio para cada lado (9 quadros
 kaykit/dodge_right.txt
 kaykit/death.txt               idem, trecho da queda acima (16 quadros, com o deslocamento do quadril)
 
+kaykit/protagonists/           KayKit Mystery Monthly Series 5 (1.1), Protagonists (Kay Lousberg, CC0)
+                               https://kaylousberg.itch.io/  (pacote "10 - April 2025 - Protagonists")
+  Protagonist_A.glb, Protagonist_B.glb (sem modificacao)          personagens com esqueleto de 23 juntas e pesos de pele
+  protagonist_texture.png (sem modificacao)                       textura dos dois personagens
+  License.txt (do pacote, sem modificacao)
+third_party/cgltf/cgltf.h      cgltf v1.15 (Johannes Kuhlmann)  https://github.com/jkuhlmann/cgltf  (licenca MIT)
+                               leitor de glTF/GLB (so a 1a linha com FONTE foi acrescentada)
+
 == Proprios (gerados por tools/gen_models.py; licenca CC0) ==
 procedural/atlas.png           atlas de textura das malhas abaixo (listras, moeda, x2, placa, cores)
 procedural/barrier_low.obj, barrier_high.obj, sign_board.obj       barreiras e placa de bloqueio

@@ -372,3 +372,19 @@ mistura de poses, matrizes globais e de pele, giro de junta no espaço do modelo
 `Test_SlerpShortestPathAndEnds`, `Test_SampleClipInterpolatesAndClamps`,
 `Test_GlobalAndSkinMatricesOfChain`, `Test_BlendPoses` e `Test_RotateJointInModelSpace` em
 `tests/logic_tests.cpp`.
+
+---
+
+## 2026-12-07 — Animação esquelética, Tarefa 2: leitor de glTF (cgltf) e assets
+
+**Ferramenta:** Claude Code (Claude Opus 5.5), subagente por tarefa
+
+**Prompt:** brief da Tarefa 2 do plano `animacao-esqueletica` (leitor de glTF com cgltf, assets KayKit
+Protagonists), copiado em `docs/prompts/animacao-esqueletica-task-2.md`.
+
+**Gerado:** `include/gltf_character.h` e `src/gltf_character.cpp` (`LoadSkinnedCharacter`: malha com pesos e
+esqueleto reordenado com o pai antes do filho; `LoadClips`: clipes por nome, ligados às juntas por nome),
+`src/cgltf.cpp` (implementação do cgltf), `third_party/cgltf/cgltf.h` (cgltf v1.15, MIT, vendorizado),
+assets `data/kaykit/protagonists/` (Protagonist_A/B.glb, textura, License.txt, sem modificação),
+registro em `CMakeLists.txt` (`SOURCES`, `logic_tests` e `-I`), `Makefile.macOS` e `data/FONTES.txt`; testes
+`Test_LoadProtagonistB`, `Test_LoadProtagonistA` e `Test_LoadPlayerClips` em `tests/logic_tests.cpp`.
