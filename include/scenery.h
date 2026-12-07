@@ -118,6 +118,8 @@ struct BuildingInstance {
     int variant;      // [0, BUILDING_VARIANT_COUNT): modelo da Kenney (se brick_floors == 0)
     int tint;         // [0, BUILDING_TINT_COUNT)
     int brick_floors; // 0 = modelo da Kenney; senão, prédio de tijolos com esse número de andares
+    float scale;      // escala sobre a da fileira da frente (1; as de trás são maiores)
+    bool faces_forward; // fachada para +s (fundo da largada) em vez de para a pista
 };
 
 // Limpa *out e lista os prédios em s = k*BUILDING_SPACING no trecho visível,
@@ -125,6 +127,27 @@ struct BuildingInstance {
 // prédio não muda de um quadro para o outro. Prédios que encostariam num
 // túnel (ou nos seus portais, com folga TUNNEL_CLEAR_MARGIN) são omitidos.
 void ComputeBuildings(const Track& track, float player_s, std::vector<BuildingInstance>* out);
+
+// Fundo da cidade (2026-12-07, pedido da dupla: "não aparecer o descampado"):
+// além da fileira da frente, mais BACK_ROW_COUNT fileiras de cada lado, em
+// x = ±BACK_ROW_X, maiores (BACK_ROW_SCALE) e defasadas meia posição, que
+// tapam o campo entre os prédios e formam um horizonte de prédios; e, atrás da
+// largada, uma fileira atravessada na pista (START_BACKDROP_*, fachada para
+// +s), o fundo da vitrine do menu e de quem olha para trás no começo. Ficam
+// mesmo ao lado dos túneis (estão longe dos portais). No lado de dentro das
+// curvas, onde as posições se apertam, só fica uma em cada duas (ou nenhuma)
+// para os prédios não se cruzarem.
+const int   BACK_ROW_COUNT                 = 2;
+const float BACK_ROW_X[BACK_ROW_COUNT]     = {17.5f, 27.0f};  // m do centro da pista
+const float BACK_ROW_SCALE[BACK_ROW_COUNT] = {1.3f, 1.65f};
+const float START_BACKDROP_S               = -22.0f; // m (centro da fileira atrás da largada)
+const int   START_BACKDROP_COUNT           = 7;
+const float START_BACKDROP_SPACING         = 8.5f;   // m entre os centros (lateral)
+const float START_BACKDROP_SCALE           = 1.35f;
+
+// ACRESCENTA a *out os prédios do fundo (fileiras de trás e fundo da largada)
+// do trecho visível. Mesmas regras de estabilidade de ComputeBuildings.
+void AppendBackdropBuildings(const Track& track, float player_s, std::vector<BuildingInstance>* out);
 
 // Um poste de luz: posição na pista (s, x lateral).
 struct LampInstance {
@@ -300,6 +323,25 @@ void ComputeVisibleTunnels(const Track& track, float player_s, std::vector<Tunne
 // Limpa *out e lista as peças (módulos a cada TUNNEL_SECTION_LENGTH a partir
 // da entrada, mais os dois portais) que cruzam o trecho visível.
 void ComputeTunnelPieces(const Track& track, float player_s, std::vector<TunnelPiece>* out);
+
+// Rodovia sobre os túneis (2026-12-07, pedido da dupla): no meio de cada túnel
+// um viaduto atravessa a pista por cima da abóbada e continua dos dois lados
+// como ponte sobre pilares, até OVERPASS_REACH m. Medidas iguais às de
+// tools/gen_models.py (model_overpass, data/procedural/overpass.obj): alterar
+// nos dois. Prédios das fileiras de trás que cruzariam o tabuleiro são omitidos.
+const float OVERPASS_MODULE      = 12.0f; // m por módulo do tabuleiro (ao longo da rodovia)
+const float OVERPASS_HALF_WIDTH  = 5.0f;  // m (meia largura do tabuleiro, ao longo da pista)
+const float OVERPASS_DECK_BOTTOM = 9.5f;  // m (acima do portal, de 9 m; a abóbada vai a 7.6 m)
+const float OVERPASS_TOP         = 11.4f; // m (topo das muretas)
+const int   OVERPASS_MODULES_PER_SIDE = 8; // tabuleiro em x de -96 a +96 m
+const float OVERPASS_REACH       = OVERPASS_MODULE * OVERPASS_MODULES_PER_SIDE;
+const float OVERPASS_FIRST_PIER_X = 12.0f; // m: pilares em ±12, ±24, ... (fora do túnel)
+const float OVERPASS_COLUMN_HALF = 0.5f;  // m
+const float OVERPASS_COLUMN_Z    = 3.0f;  // m (centro das 2 colunas, ao longo da pista)
+
+// Limpa *out_s e lista o s do meio de cada túnel cujo viaduto pode ser visto
+// do trecho visível (com folga de OVERPASS_HALF_WIDTH).
+void ComputeOverpasses(const Track& track, float player_s, std::vector<float>* out_s);
 
 // Limpa *out_s e lista o s das lâmpadas de teto do trecho visível (a partir
 // de 'behind' m atrás do jogador, como em ComputeLamps).

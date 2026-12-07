@@ -145,7 +145,7 @@ bool SphereHitsTunnel(const TrackSegment& seg, glm::vec3 p, float radius);
 // coordenadas de pista (obstáculos, muros, postes, prédios, jogador) com
 // SphereIntersectsAABB e as peças dos túneis mantidos (SphereHitsTunnel).
 // Longe da pista, só o chão (lá não há cenário gerado).
-const float FREE_CAMERA_TRACK_REACH = 30.0f; // m
+const float FREE_CAMERA_TRACK_REACH = 33.5f; // m (cobre a fileira de prédios mais afastada, até ~32 m)
 bool FreeCameraBlocked(const Track& track, const std::vector<AABB>& solids, glm::vec3 world,
                        float radius);
 

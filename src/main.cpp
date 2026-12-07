@@ -395,6 +395,14 @@ void CollectFreeCameraSolids(std::vector<AABB>* out);
 const std::vector<AABB>* CameraObstacleSolids();
 bool FreeCameraBlockedAt(const glm::vec3& world);
 void DrawBrickBuilding(const Track& track, const BuildingInstance& b); // b.brick_floors > 0
+// Giro do prédio em torno de Y (somado ao heading da pista): +Z do modelo para
+// o centro da pista (fileiras laterais) ou para +s (fundo da largada).
+static float BuildingYaw(const BuildingInstance& b)
+{
+    if (b.faces_forward)
+        return 3.14159265f;
+    return (b.x < 0.0f) ? 1.5707963f : -1.5707963f;
+}
 // Tom do acabamento de concreto dos prédios de tijolo (embasamento, peitoris, cornija).
 const glm::vec3 BRICK_TRIM_TINT = glm::vec3(1.05f, 1.02f, 0.95f);
 
@@ -416,6 +424,12 @@ const float TUNNEL_LAMP_BOX_HEIGHT = 0.12f; // m
 const float TUNNEL_LAMP_BOX_LENGTH = 1.6f;  // m (ao longo da pista)
 const float TUNNEL_LAMP_BOX_TOP    = 6.96f; // m (o teto, no centro, fica a 7 m)
 void DrawTunnelPiece(const Track& track, const TunnelPiece& piece);
+// Viaduto no s do meio de um túnel (ComputeOverpasses): módulos do tabuleiro
+// lado a lado ao longo do eixo lateral da pista (instâncias do mesmo modelo)
+// e os pilares fora do túnel. Asfalto = brita escurecida; concreto = brita clara.
+const glm::vec3 OVERPASS_ASPHALT_TINT  = glm::vec3(0.32f, 0.32f, 0.34f);
+const glm::vec3 OVERPASS_CONCRETE_TINT = glm::vec3(1.15f, 1.12f, 1.08f);
+void DrawOverpass(const Track& track, float s);
 void DrawTunnelLamp(const Track& track, float s);
 // Escurecimento do sol e do céu com a câmera dentro do túnel (0..1, rampa
 // de TUNNEL_DIM_TIME s; veja StepTunnelDimming() em scenery.cpp).
@@ -796,6 +810,7 @@ int main(int argc, char* argv[])
     LoadObjToScene("../../data/procedural/tunnel_section.obj");
     LoadObjToScene("../../data/procedural/tunnel_portal.obj");
     LoadObjToScene("../../data/procedural/ramp.obj"); // ramp_frame + ramp_deck (Tarefa 4.4)
+    LoadObjToScene("../../data/procedural/overpass.obj"); // viaduto sobre os túneis (módulo + pilar)
     // Prédios de tijolo de 2, 3 e 4 andares (paredes, vidraças e acabamento).
     LoadObjToScene("../../data/procedural/brick_building.obj");
     // Cubo: cabeça emissiva dos postes e luminárias do teto dos túneis.
@@ -828,6 +843,7 @@ int main(int argc, char* argv[])
     StripBatch sleepers_batch;
     StripBatch walls_batch;
     std::vector<BuildingInstance> buildings;
+    std::vector<float> overpasses;
 
     // Postes de luz: lista do trecho visível, posição de mundo da luz de cada
     // um, os índices dos mais próximos do jogador e o buffer de trabalho da
@@ -1125,6 +1141,8 @@ int main(int argc, char* argv[])
         // e muros): montadas uma vez por quadro e usadas nos dois passes abaixo.
         ComputeTunnelPieces(g_Game.track, player.s, &tunnel_pieces);
         ComputeBuildings(g_Game.track, player.s, &buildings);
+        AppendBackdropBuildings(g_Game.track, player.s, &buildings);
+        ComputeOverpasses(g_Game.track, player.s, &overpasses);
         BuildGroundStrips(g_Game.track, player.s, &ground_batch);
         UpdateDynamicStripMesh(&g_TrackGround, ground_batch);
         BuildSleeperStrips(g_Game.track, player.s, &sleepers_batch);
@@ -1169,6 +1187,9 @@ int main(int argc, char* argv[])
             // Porco voador do cofrinho, voando na curva de Bézier no céu.
             if (g_Game.pig.active)
                 DrawFlyingPig(g_Game);
+            // Rodovias sobre os túneis (viadutos).
+            for (size_t i = 0; i < overpasses.size(); ++i)
+                DrawOverpass(g_Game.track, overpasses[i]);
         };
 
         // Passe de sombra: a cena vista do sol (projeção ortográfica) só com
@@ -1713,11 +1734,28 @@ void DrawBrickBuilding(const Track& track, const BuildingInstance& b)
         {"brick_building_3_walls", "brick_building_3_windows", "brick_building_3_trim"},
         {"brick_building_4_walls", "brick_building_4_windows", "brick_building_4_trim"}};
     const int floors = std::min(std::max(b.brick_floors, BRICK_BUILDING_MIN_FLOORS), BRICK_BUILDING_MAX_FLOORS);
-    const float yaw = (b.x < 0.0f) ? 1.5707963f : -1.5707963f; // +Z do modelo -> centro da pista
-    const glm::mat4 model = TrackPlacement(track.FrameAt(b.s), b.x, 0.0f, yaw);
+    const float sc = b.scale;
+    const glm::mat4 model = TrackPlacement(track.FrameAt(b.s), b.x, 0.0f, BuildingYaw(b))
+                          * Matrix_Scale(sc, sc, sc);
     DrawObject(PARTS[floors][0], model, WALL, g_Tex.brick, UV_OBJ);
     DrawObject(PARTS[floors][1], model, BUILDING, g_Tex.atlas, UV_OBJ);
     DrawObject(PARTS[floors][2], model, BUILDING, g_Tex.atlas, UV_OBJ, 1.0f, BRICK_TRIM_TINT);
+}
+
+void DrawOverpass(const Track& track, float s)
+{
+    const TrackFrame f = track.FrameAt(s);
+    for (int i = -OVERPASS_MODULES_PER_SIDE; i < OVERPASS_MODULES_PER_SIDE; ++i)
+    {
+        const glm::mat4 model = TrackPlacement(f, (i + 0.5f) * OVERPASS_MODULE, 0.0f, 0.0f);
+        DrawObject("overpass_road", model, GROUND, g_Tex.gravel, UV_OBJ, 1.0f, OVERPASS_ASPHALT_TINT);
+        DrawObject("overpass_lines", model, BUILDING, g_Tex.atlas, UV_OBJ);
+        DrawObject("overpass_concrete", model, WALL, g_Tex.gravel, UV_OBJ, 1.0f, OVERPASS_CONCRETE_TINT);
+    }
+    for (float x = OVERPASS_FIRST_PIER_X; x < OVERPASS_REACH; x += OVERPASS_MODULE)
+        for (int side = -1; side <= 1; side += 2)
+            DrawObject("overpass_pier", TrackPlacement(f, side * x, 0.0f, 0.0f), WALL, g_Tex.gravel,
+                       UV_OBJ, 1.0f, OVERPASS_CONCRETE_TINT);
 }
 
 // Prédio com a fachada (+Z do modelo) voltada para a pista, escala uniforme
@@ -1731,9 +1769,8 @@ void DrawBuilding(const Track& track, const BuildingInstance& b)
     }
     const char* name = BUILDING_MODELS[b.variant];
     const glm::vec3 ms = ObjectSize(name);
-    const float k = BUILDING_WIDTH / std::max(ms.x, ms.z);
-    const float yaw = (b.x < 0.0f) ? 1.5707963f : -1.5707963f; // +Z do modelo -> centro da pista
-    glm::mat4 model = TrackPlacement(track.FrameAt(b.s), b.x, 0.0f, yaw)
+    const float k = b.scale * BUILDING_WIDTH / std::max(ms.x, ms.z);
+    glm::mat4 model = TrackPlacement(track.FrameAt(b.s), b.x, 0.0f, BuildingYaw(b))
                     * Matrix_OnGround(name, k, k, k);
     DrawObject(name, model, BUILDING, g_Tex.city, UV_OBJ, 1.0f, BUILDING_TINTS[b.tint]);
 }
@@ -1758,15 +1795,20 @@ AABB BuildingCollisionBox(const BuildingInstance& b)
             half_z = std::max(half_z, std::max(std::fabs(o.bbox_min.z), std::fabs(o.bbox_max.z)));
             height = std::max(height, o.bbox_max.y);
         }
+        half_x *= b.scale;
+        half_z *= b.scale;
+        height *= b.scale;
     }
     else
     {
         const glm::vec3 ms = ObjectSize(BUILDING_MODELS[b.variant]);
-        const float k = BUILDING_WIDTH / std::max(ms.x, ms.z);
+        const float k = b.scale * BUILDING_WIDTH / std::max(ms.x, ms.z);
         half_x = 0.5f * ms.x * k; // Matrix_OnGround centra o modelo em x e z
         half_z = 0.5f * ms.z * k;
         height = ms.y * k;
     }
+    if (b.faces_forward) // girado 180 graus: o Z do modelo fica ao longo da pista
+        std::swap(half_x, half_z);
     AABB box;
     box.min = glm::vec3(b.x - half_z, 0.0f, b.s - half_x);
     box.max = glm::vec3(b.x + half_z, height, b.s + half_x);
@@ -1793,6 +1835,7 @@ void CollectFreeCameraSolids(std::vector<AABB>* out)
     const Track& track = g_Game.track;
     const float player_s = g_Game.player.s;
     ComputeBuildings(track, player_s, &g_FreeCameraBuildings);
+    AppendBackdropBuildings(track, player_s, &g_FreeCameraBuildings);
     for (size_t i = 0; i < g_FreeCameraBuildings.size(); ++i)
         out->push_back(BuildingCollisionBox(g_FreeCameraBuildings[i]));
     AppendSceneryCollisionBoxes(track, player_s, out);

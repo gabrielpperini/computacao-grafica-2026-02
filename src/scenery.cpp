@@ -238,6 +238,102 @@ void ComputeBuildings(const Track& track, float player_s, std::vector<BuildingIn
             b.brick_floors = (slot == (side > 0 ? 1 : 0))
                                  ? BRICK_BUILDING_MIN_FLOORS + (int)((h >> 16) % (unsigned)floor_choices)
                                  : 0;
+            b.scale = 1.0f;
+            b.faces_forward = false;
+            out->push_back(b);
+        }
+    }
+}
+
+// Hash inteiro (unsigned: bem definido para k negativo) -> modelo, tom e tijolo.
+static BuildingInstance BackdropBuilding(unsigned key, float s, float x, float scale)
+{
+    unsigned h = key * 2654435761u;
+    h ^= h >> 15;
+    h *= 0x85EBCA6Bu;
+    h ^= h >> 13;
+    BuildingInstance b;
+    b.s = s;
+    b.x = x;
+    b.variant = (int)(h % (unsigned)BUILDING_VARIANT_COUNT);
+    b.tint = (int)((h >> 8) % (unsigned)BUILDING_TINT_COUNT);
+    const int floor_choices = BRICK_BUILDING_MAX_FLOORS - BRICK_BUILDING_MIN_FLOORS + 1;
+    b.brick_floors = ((h >> 20) % 3u == 0u)
+                         ? BRICK_BUILDING_MIN_FLOORS + (int)((h >> 24) % (unsigned)floor_choices)
+                         : 0;
+    b.scale = scale;
+    b.faces_forward = false;
+    return b;
+}
+
+void ComputeOverpasses(const Track& track, float player_s, std::vector<float>* out_s)
+{
+    out_s->clear();
+    const float lo = player_s - DESPAWN_BEHIND - OVERPASS_HALF_WIDTH;
+    const float hi = player_s + SPAWN_AHEAD + OVERPASS_HALF_WIDTH;
+    const std::vector<TrackSegment>& segs = track.Segments();
+    for (size_t i = 0; i < segs.size(); ++i) {
+        if (!segs[i].tunnel)
+            continue;
+        const float mid = segs[i].s_start + 0.5f * segs[i].length;
+        if (mid > hi)
+            break;
+        if (mid >= lo)
+            out_s->push_back(mid);
+    }
+}
+
+void AppendBackdropBuildings(const Track& track, float player_s, std::vector<BuildingInstance>* out)
+{
+    const float lo = player_s - DESPAWN_BEHIND;
+    const float hi = player_s + SPAWN_AHEAD;
+    std::vector<float> overpasses;
+    ComputeOverpasses(track, player_s, &overpasses);
+    // Fileiras de trás, em s = (k + 1/2)*BUILDING_SPACING.
+    const int k0 = (int)std::ceil(lo / BUILDING_SPACING - 0.5f);
+    const int k1 = (int)std::floor(hi / BUILDING_SPACING - 0.5f);
+    // Atrás da largada só a fileira atravessada (as de trás a cruzariam).
+    const float backdrop_front = START_BACKDROP_S + 0.5f * BUILDING_WIDTH * START_BACKDROP_SCALE;
+    for (int k = k0; k <= k1; ++k) {
+        const float s = (k + 0.5f) * BUILDING_SPACING;
+        const TrackSegment* seg = track.SegmentAt(s);
+        const float curvature = seg ? seg->curvature : 0.0f;
+        for (int row = 0; row < BACK_ROW_COUNT; ++row) {
+            const float width = BUILDING_WIDTH * BACK_ROW_SCALE[row];
+            if (s - 0.5f * width < backdrop_front + 1.0f)
+                continue;
+            bool under_overpass = false;
+            for (size_t o = 0; o < overpasses.size(); ++o)
+                if (std::fabs(s - overpasses[o]) < OVERPASS_HALF_WIDTH + 0.5f * width + 1.0f)
+                    under_overpass = true;
+            if (under_overpass)
+                continue;
+            for (int side = -1; side <= 1; side += 2) {
+                const float x = side * BACK_ROW_X[row];
+                // Lado de dentro da curva (curvature > 0 = esquerda = x < 0):
+                // o vão entre vizinhos encolhe para spacing * r / R. Precisa
+                // caber a diagonal do prédio, senão fica 1 em 2, ou nenhum.
+                if (curvature != 0.0f && x * curvature < 0.0f) {
+                    const float R = 1.0f / std::fabs(curvature);
+                    const float gap = BUILDING_SPACING * (R - std::fabs(x)) / R;
+                    const float need = width * 1.42f;
+                    if (gap < need) {
+                        if (2.0f * gap < need || (k & 1) != 0)
+                            continue;
+                    }
+                }
+                const unsigned key = (unsigned)(k * 8 + row * 2 + (side > 0 ? 1 : 0)) + 7919u;
+                out->push_back(BackdropBuilding(key, s, x, BACK_ROW_SCALE[row]));
+            }
+        }
+    }
+    // Fundo da largada: some quando fica bem para trás do jogador.
+    if (START_BACKDROP_S >= lo - BUILDING_SPACING) {
+        for (int i = 0; i < START_BACKDROP_COUNT; ++i) {
+            const float x = (i - 0.5f * (START_BACKDROP_COUNT - 1)) * START_BACKDROP_SPACING;
+            BuildingInstance b = BackdropBuilding(1000003u + (unsigned)i, START_BACKDROP_S, x,
+                                                  START_BACKDROP_SCALE);
+            b.faces_forward = true;
             out->push_back(b);
         }
     }
@@ -560,5 +656,25 @@ void AppendSceneryCollisionBoxes(const Track& track, float player_s, std::vector
             }
             out->push_back(boxes[k]);
         }
+    }
+
+    // Viadutos: o tabuleiro (até o alcance da colisão) e as colunas dos pilares.
+    std::vector<float> overpasses;
+    ComputeOverpasses(track, player_s, &overpasses);
+    for (size_t i = 0; i < overpasses.size(); ++i) {
+        const float sc = overpasses[i];
+        AABB deck;
+        deck.min = glm::vec3(-OVERPASS_REACH, OVERPASS_DECK_BOTTOM - 0.9f, sc - OVERPASS_HALF_WIDTH);
+        deck.max = glm::vec3(OVERPASS_REACH, OVERPASS_TOP, sc + OVERPASS_HALF_WIDTH);
+        out->push_back(deck);
+        for (float x = OVERPASS_FIRST_PIER_X; x < OVERPASS_REACH; x += OVERPASS_MODULE)
+            for (int side = -1; side <= 1; side += 2)
+                for (int c = -1; c <= 1; c += 2) {
+                    AABB col;
+                    const float zc = sc + c * OVERPASS_COLUMN_Z;
+                    col.min = glm::vec3(side * x - OVERPASS_COLUMN_HALF, 0.0f, zc - OVERPASS_COLUMN_HALF);
+                    col.max = glm::vec3(side * x + OVERPASS_COLUMN_HALF, OVERPASS_DECK_BOTTOM, zc + OVERPASS_COLUMN_HALF);
+                    out->push_back(col);
+                }
     }
 }

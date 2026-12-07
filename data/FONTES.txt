@@ -55,6 +55,8 @@ procedural/brick_building.obj                                       predios de t
   (*_walls com UV em metros: red_brick_diff_1k.jpg; *_windows e *_trim: atlas)
 procedural/ramp.obj                                                 rampa para subir no trem (ramp_frame + ramp_deck)
   (usa metal_plate_diff_1k.jpg e rough_wood_diff_1k.jpg acima, nao o atlas)
+procedural/overpass.obj                                             viaduto sobre os tuneis (tabuleiro de 12 m + pilar)
+  (overpass_road, overpass_concrete e overpass_pier com UV em metros: gravel_stones_diff_1k.jpg; overpass_lines: atlas)
 Para regerar: python tools/gen_models.py (na raiz do repositorio).
 
 == Proprios (escritos a mao para o trabalho; licenca CC0) ==

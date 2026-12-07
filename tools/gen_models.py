@@ -1073,6 +1073,104 @@ def model_brick_building(floors):
 
 
 # ---------------------------------------------------------------------------
+# Rodovia sobre os túneis (viaduto)
+# ---------------------------------------------------------------------------
+# Mesmas medidas de OVERPASS_* em include/scenery.h (alterar nos dois). A
+# rodovia corre ao longo de X (atravessa a pista); o módulo tem OVP_MODULE m
+# em X e se repete lado a lado; os pilares ficam em módulos à parte.
+OVP_MODULE = 12.0        # m (comprimento do módulo ao longo da rodovia)
+OVP_HALF_WIDTH = 5.0     # m (meia largura do tabuleiro, ao longo da pista)
+OVP_DECK_BOTTOM = 9.5    # m (acima do portal do túnel, de 9 m; a abóbada vai a 7.6 m)
+OVP_DECK_TOP = 10.5      # m
+OVP_PARAPET = 0.9        # m (altura da mureta acima da pista)
+OVP_PARAPET_T = 0.4      # m (espessura da mureta)
+OVP_ROAD_TILE = 3.0      # m por repetição da textura do asfalto
+OVP_CONCRETE_TILE = 2.0  # m por repetição da textura do concreto
+OVP_COLUMN = 1.0         # m (lado da coluna quadrada)
+OVP_COLUMN_Z = 3.0       # m (centro de cada uma das 2 colunas)
+OVP_CAP_H = 0.9          # m (altura da viga sobre as colunas)
+
+
+def metric_quad(m, pts, n, tile):
+    """Quadrilátero com UV planar em metros/tile no plano da face (normal n)."""
+    if abs(n[1]) > 0.5:
+        uv = lambda q: (q[0] / tile, q[2] / tile)
+    elif abs(n[2]) > 0.5:
+        uv = lambda q: (q[0] / tile, q[1] / tile)
+    else:
+        uv = lambda q: (q[2] / tile, q[1] / tile)
+    ids = [m.vertex(q, n, uv(q)) for q in pts]
+    m.quad(*ids)
+
+
+def metric_box(m, mn, mx, tile, skip=()):
+    """Caixa de faces planas com UV em metros (faces em 'skip' omitidas)."""
+    x0, y0, z0 = mn
+    x1, y1, z1 = mx
+    faces = {
+        "px": ((1, 0, 0), [(x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1)]),
+        "nx": ((-1, 0, 0), [(x0, y0, z0), (x0, y0, z1), (x0, y1, z1), (x0, y1, z0)]),
+        "py": ((0, 1, 0), [(x0, y1, z0), (x0, y1, z1), (x1, y1, z1), (x1, y1, z0)]),
+        "ny": ((0, -1, 0), [(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)]),
+        "pz": ((0, 0, 1), [(x0, y0, z1), (x1, y0, z1), (x1, y1, z1), (x0, y1, z1)]),
+        "nz": ((0, 0, -1), [(x0, y0, z0), (x0, y1, z0), (x1, y1, z0), (x1, y0, z0)]),
+    }
+    for key, (n, pts) in faces.items():
+        if key not in skip:
+            metric_quad(m, pts, n, tile)
+
+
+def model_overpass():
+    """Viaduto: módulo do tabuleiro (OVP_MODULE m ao longo de X, centrado em
+    x = 0) e o pilar. Objetos:
+      overpass_road     asfalto (topo do tabuleiro entre as muretas), UV em metros / OVP_ROAD_TILE;
+      overpass_lines    faixas pintadas 1 cm acima do asfalto (atlas: amarelo e branco);
+      overpass_concrete laterais e fundo do tabuleiro e as muretas, UV em metros / OVP_CONCRETE_TILE;
+      overpass_pier     2 colunas e a viga do pilar (base em y = 0), mesma textura do concreto.
+    As pontas do tabuleiro (x = ±OVP_MODULE/2) não têm face: os módulos se encostam."""
+    hx = OVP_MODULE * 0.5
+    zr = OVP_HALF_WIDTH - OVP_PARAPET_T   # borda do asfalto (face de dentro da mureta)
+    road = Mesh("overpass_road")
+    metric_quad(road, [(-hx, OVP_DECK_TOP, -zr), (-hx, OVP_DECK_TOP, zr),
+                       (hx, OVP_DECK_TOP, zr), (hx, OVP_DECK_TOP, -zr)], (0.0, 1.0, 0.0), OVP_ROAD_TILE)
+
+    lines = Mesh("overpass_lines")
+    y = OVP_DECK_TOP + 0.01
+
+    def stripe(xa, xb, zc, w, color):
+        uv = swatch_uv(color)
+        ids = [lines.vertex(q, (0.0, 1.0, 0.0), uv) for q in
+               ((xa, y, zc - w / 2), (xa, y, zc + w / 2), (xb, y, zc + w / 2), (xb, y, zc - w / 2))]
+        lines.quad(*ids)
+
+    for zc in (-0.12, 0.12):                       # faixa dupla amarela no meio
+        stripe(-hx, hx, zc, 0.12, "yellow")
+    for zc in (-(zr - 0.3), zr - 0.3):             # bordas brancas contínuas
+        stripe(-hx, hx, zc, 0.15, "white")
+    for zc in (-2.2, 2.2):                         # divisão das faixas: tracejado branco
+        for xa in (-hx + 1.0, 1.0):
+            stripe(xa, xa + 3.0, zc, 0.12, "white")
+
+    conc = Mesh("overpass_concrete")
+    metric_box(conc, (-hx, OVP_DECK_BOTTOM, -OVP_HALF_WIDTH), (hx, OVP_DECK_TOP, OVP_HALF_WIDTH),
+               OVP_CONCRETE_TILE, skip=("px", "nx", "py"))
+    for sgn in (-1.0, 1.0):
+        za, zb = sorted((sgn * zr, sgn * OVP_HALF_WIDTH))
+        metric_box(conc, (-hx, OVP_DECK_TOP, za), (hx, OVP_DECK_TOP + OVP_PARAPET, zb),
+                   OVP_CONCRETE_TILE, skip=("px", "nx", "ny"))
+
+    pier = Mesh("overpass_pier")
+    c = OVP_COLUMN * 0.5
+    cap_top = OVP_DECK_BOTTOM - 0.005
+    for zc in (-OVP_COLUMN_Z, OVP_COLUMN_Z):
+        metric_box(pier, (-c, 0.0, zc - c), (c, cap_top - OVP_CAP_H + 0.1, zc + c),
+                   OVP_CONCRETE_TILE, skip=("ny", "py"))
+    metric_box(pier, (-0.6, cap_top - OVP_CAP_H, -(OVP_HALF_WIDTH - 0.2)),
+               (0.6, cap_top, OVP_HALF_WIDTH - 0.2), OVP_CONCRETE_TILE, skip=("py",))
+    return [road, lines, conc, pier]
+
+
+# ---------------------------------------------------------------------------
 # Escrita
 # ---------------------------------------------------------------------------
 
@@ -1124,6 +1222,9 @@ def main():
         ("ramp.obj", model_ramp(), "Rampa para subir no trem (2.2 x 3.2 x 8 m)",
          "ramp_frame: data/metal_plate_diff_1k.jpg (UV em metros / 2); "
          "ramp_deck: data/rough_wood_diff_1k.jpg (UV em metros / 1.5)"),
+        ("overpass.obj", model_overpass(), "Viaduto sobre os tuneis: modulo de 12 m do tabuleiro e pilar",
+         "overpass_road: data/gravel_stones_diff_1k.jpg (UV em metros / 3); overpass_concrete e "
+         "overpass_pier: data/gravel_stones_diff_1k.jpg (UV em metros / 2); overpass_lines: atlas.png"),
     ]
     for entry in models:
         filename, meshes, desc = entry[:3]

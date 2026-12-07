@@ -321,6 +321,69 @@ static bool Check_sky_sun(std::string* why)
     return true;
 }
 
+// overpass: rodovia (viaduto) sobre o 1º túnel e fundo da cidade. Sem spawn,
+// jogador OVERPASS_LEAD m antes do túnel; a câmera livre é posta pelo hook de
+// lado, a 45 m da pista e 40 m de altura (foto "side"), e depois no eixo da pista antes do
+// portal, olhando para o tabuleiro acima dele (foto "front"). Confere que o
+// viaduto do túnel está na lista do quadro e que o meio dele cai no túnel.
+static const float OVERPASS_LEAD = 40.0f;
+static TrackSegment FindFirstSegment(Track* track, bool want_tunnel); // definida mais abaixo
+static float g_OvpMid = 0.0f;
+static int   g_OvpFrame = 0;
+static bool  g_OvpPosed = false;
+
+static void SetupOverpass()
+{
+    SetupNoSpawn();
+    TrackSegment t = FindFirstSegment(&g_Game.track, true);
+    g_OvpMid = t.s_start + 0.5f * t.length;
+    g_Game.player.s = t.s_start - OVERPASS_LEAD;
+}
+
+static glm::vec4 OvpPoint(float s, float x, float y)
+{
+    const TrackFrame f = g_Game.track.FrameAt(s);
+    return f.position + f.right * x + glm::vec4(0.0f, y, 0.0f, 0.0f);
+}
+
+static void Hook_overpass()
+{
+    ++g_OvpFrame;
+    if (g_Game.mode != GameMode::FREE_CAMERA)
+        return;
+    const float t = g_OvpFrame * Autotest_FixedDt();
+    CameraPose pose;
+    if (t < 0.6f)
+    {
+        pose.position = OvpPoint(g_OvpMid - 30.0f, 45.0f, 40.0f);
+        pose.view_vector = OvpPoint(g_OvpMid, 0.0f, 8.0f) - pose.position;
+    }
+    else
+    {
+        pose.position = OvpPoint(g_Game.player.s - 8.0f, 0.0f, 4.0f);
+        pose.view_vector = OvpPoint(g_OvpMid, 0.0f, 10.0f) - pose.position;
+    }
+    pose.up = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
+    g_FreeCamera.StartAt(pose);
+    g_OvpPosed = true;
+}
+
+static bool Check_overpass(std::string* why)
+{
+    std::vector<float> ovp;
+    ComputeOverpasses(g_Game.track, g_Game.player.s, &ovp);
+    bool found = false;
+    for (size_t i = 0; i < ovp.size(); ++i)
+        if (std::fabs(ovp[i] - g_OvpMid) < 1e-3f)
+            found = true;
+    if (!g_OvpPosed || !found || !g_Game.track.IsTunnelAt(g_OvpMid))
+    {
+        *why = "viaduto do 1o tunel ausente da lista do quadro ou fora do tunel";
+        return false;
+    }
+    return true;
+}
+
 // powerups (Tarefa 5.2): ímã, multiplicador e tênis em fila na faixa do
 // jogador (o cofrinho tem o cenário próprio 'piggy', 5.3: o porco soltaria
 // moedas que bagunçariam a contagem daqui); moedas nas faixas VIZINHAS (só o
@@ -3444,6 +3507,21 @@ static std::vector<AutotestScenario> BuildScenarios()
         s.steps.push_back(AutotestStep{0.1f, 0, 0, "run"});
         s.steps.push_back(AutotestStep{0.3f, GLFW_KEY_UP, GLFW_PRESS, NULL});
         s.steps.push_back(AutotestStep{0.75f, 0, 0, "jump"});
+        scenarios.push_back(s);
+    }
+
+    // overpass: rodovia sobre o túnel vista pela câmera livre (Hook_overpass).
+    {
+        AutotestScenario s;
+        s.name        = "overpass";
+        s.duration    = 1.0f;
+        s.final_check = Check_overpass;
+        s.setup       = SetupOverpass;
+        s.frame_hook  = Hook_overpass;
+        s.steps.push_back(AutotestStep{0.1f, GLFW_KEY_C, GLFW_PRESS, NULL});
+        s.steps.push_back(AutotestStep{0.12f, GLFW_KEY_C, GLFW_RELEASE, NULL});
+        s.steps.push_back(AutotestStep{0.5f, 0, 0, "side"});
+        s.steps.push_back(AutotestStep{0.9f, 0, 0, "front"});
         scenarios.push_back(s);
     }
 

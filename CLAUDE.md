@@ -268,7 +268,7 @@ Cenários atuais: `smoke`, `lane_jump_roll` (faixa, pulo, rolamento; sem spawn),
 (60 s de corrida; sem spawn), `obstacle_types` (close-up de cada obstáculo e das moedas),
 `coins` (fileira de boas-vindas coletada), `lighting` (Blinn-Phong com spawn), `showcase`
 (arranjo fixo com um exemplar de cada obstáculo, 2 trens e moedas, + foto do pulo — imagem para
-o README/vídeo), `sky_sun` (câmera livre olhando para o sol e para o alto: gradiente, sol e nuvens), `shadows` (mesmo arranjo; confere que o shadow map foi criado e fotografa as sombras
+o README/vídeo), `overpass` (câmera livre vendo de cima e do eixo da pista a rodovia sobre o 1º túnel), `sky_sun` (câmera livre olhando para o sol e para o alto: gradiente, sol e nuvens), `shadows` (mesmo arranjo; confere que o shadow map foi criado e fotografa as sombras
 correndo e no pulo), `powerups` (ímã + x2 + tênis + cofrinho postos na faixa do jogador, moedas só nas faixas vizinhas:
 confere que o ímã as coleta, que valem 20 pontos com o x2 e 10 depois que expira, e que o pulo
 com tênis é > 1.8x o comum; fotos com o HUD de tempos), `game_over` (bate sem entrada) e `restart` /
@@ -530,6 +530,22 @@ emissivo `LAMP`) entram na mesma escolha das 8 luzes mais próximas que os poste
 multiplica por até `TUNNEL_AMBIENT_FACTOR` (0.6) a fração do ambiente que sobra **dentro** do túnel (`tunnel_shape.w`); o sol e o ambiente globais não mudam (bug corrigido em 2026-12-07: antes eles caíam para 20%/60% na cena toda e os prédios vistos pela boca do túnel ficavam escuros). O volume enviado ao shader vai da
 face de fora de um portal à do outro (`TUNNEL_SHADOW_PORTAL_EXTENSION` = profundidade do portal − 5 cm,
 Tarefa 7.1b): o vão dos portais fica na sombra e a fachada fica fora dela, sem piscar.
+
+**Fundo da cidade e rodovia sobre os túneis** (2026-12-07, pedido da dupla: sem "descampado"): além da fileira
+da frente (`ComputeBuildings`, x = ±9), `AppendBackdropBuildings()` (`scenery.cpp`) acrescenta `BACK_ROW_COUNT` = 2
+fileiras de cada lado (x = ±17.5 e ±27 m, escala 1.3 e 1.65, defasadas meia posição; no lado de dentro das curvas
+fica 1 em 2 ou nenhuma, para não se cruzarem) e uma fileira de 7 prédios atravessada na pista em
+`START_BACKDROP_S` = −22 m, com a fachada para +s (`BuildingInstance.faces_forward`): é o fundo da vitrine do menu.
+`ComputeBuildings` continua só com a fileira da frente (os `logic_tests` dependem disso); `main.cpp` junta as duas
+listas para desenhar, projetar sombra e na colisão da câmera livre (`BuildingCollisionBox` usa `scale` e gira a
+caixa com `faces_forward`). **Viadutos**: no meio de cada túnel (`ComputeOverpasses`) uma rodovia atravessa a pista
+acima do portal (tabuleiro de 9.5 a 10.5 m, muretas até 11.4 m) e continua como ponte sobre pilares até
+`OVERPASS_REACH` (96 m) de cada lado: `data/procedural/overpass.obj` (`model_overpass` em `tools/gen_models.py`;
+objetos `overpass_road`, `_lines`, `_concrete` e `_pier`; medidas `OVERPASS_*` em `scenery.h`, iguais às `OVP_*` do
+script — alterar nos dois), desenhado por `DrawOverpass()` com módulos de 12 m como instâncias. Os prédios das
+fileiras de trás que cruzariam o tabuleiro são omitidos; tabuleiro e colunas entram em
+`AppendSceneryCollisionBoxes` (`FREE_CAMERA_TRACK_REACH` passou a 33.5 m, para cobrir a fileira mais afastada).
+E2E: `overpass` (câmera livre de cima e do eixo da pista). Custo: `perf_heavy` ~12 ms no build `-g` do Mac.
 
 **Céu, sol e nuvens** (2026-12-07, pedido da dupla): `DrawSky()` (`main.cpp`) desenha, antes dos opacos e sem
 z-buffer, um quad perpendicular à visão a `SKY_DRAW_DISTANCE` (200 m) que cobre o quadro (`object_id == SUN`). O

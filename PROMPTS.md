@@ -523,3 +523,21 @@ problema é que os predios do fundo ficam escuros tambem que nao deveria, analis
 elevação para entrar no quadro) e nuvens procedurais (fbm de ruído de valor projetado num plano) em `SkyColor()` do
 fragment shader, usada também pela névoa; uniforms `sun_disc_direction`, `sun_disc_params`, `sky_zenith_color`;
 cenário E2E `sky_sun`; `CLAUDE.md` atualizado.
+
+## 2026-12-07 — Mais prédios, fundo da largada e rodovia sobre os túneis
+
+**Ferramenta:** Claude Code (Claude Opus 5.5)
+
+**Prompts:**
+
+> adiciona mais predios e ambiente pra nao aparecer o descampado pro usuario
+> no comeco na parte de tras tambem coloca algo pra melhorar o ambiente
+
+> adiciona rodovias por cima dos tuneis com continuacao da ponte
+
+**Gerado:** `AppendBackdropBuildings` (`scenery.cpp`): duas fileiras de prédios atrás da da frente (x = ±17.5 e
+±27 m, maiores, rareadas no lado de dentro das curvas) e uma fileira atravessada atrás da largada (fundo da vitrine
+do menu); `BuildingInstance.scale`/`faces_forward`; viaduto procedural (`model_overpass` em `tools/gen_models.py`,
+`data/procedural/overpass.obj`: tabuleiro com asfalto, faixas pintadas, muretas e pilares) desenhado no meio de
+cada túnel por `ComputeOverpasses`/`DrawOverpass`, com colisão da câmera livre; cenário E2E `overpass`;
+`FREE_CAMERA_TRACK_REACH` 30 → 33.5 m; `CLAUDE.md` atualizado.
