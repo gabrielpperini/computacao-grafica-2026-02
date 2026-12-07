@@ -78,6 +78,7 @@ extern JumpAnim g_JumpAnim;
 extern LaneAnim g_LaneAnim;
 extern float g_DeathTime;
 extern int g_PlayerCharacter;
+extern float g_RunPhase;
 
 // ---------------------------------------------------------------------------
 // Cenários
@@ -1854,19 +1855,41 @@ static bool Check_game_over_menu(std::string* why) { return CheckGameOverGui(tru
 // personagem em cada modo; o estado de animação é zerado a cada troca.
 static const float CHARACTER_SELECT_DURATION = 5.6f;
 static int  g_CsPrevChar       = 0;
+static int  g_CsFrame          = 0;
 static int  g_CsSwitches       = 0;     // trocas de personagem vistas
 static bool g_CsMenuGuria      = false; // MENU com a guria escolhida
 static bool g_CsPlayGuria      = false; // PLAYING com a guria
 static bool g_CsPlayGuriAgain  = false; // PLAYING com o guri depois de ter sido a guria
+static bool g_CsDirtied        = false; // o hook sujou o estado no quadro anterior
+static int  g_CsDirtySwitches  = 0;     // trocas que pegaram o estado sujo
 static bool g_CsAnimDirty      = false; // estado de animação sujo logo após uma troca
 static void Hook_CharacterSelect()
 {
+    ++g_CsFrame;
+    // O hook roda antes da lógica do quadro: aqui o estado ainda é o que
+    // SelectPlayerCharacter() (chamada na GUI do quadro anterior) deixou.
     if (g_PlayerCharacter != g_CsPrevChar)
     {
         ++g_CsSwitches;
-        if (g_DeathTime != 0.0f || g_JumpAnim.airborne || g_LaneAnim.lean != 0.0f)
+        if (g_CsDirtied)
+            ++g_CsDirtySwitches;
+        if (g_DeathTime != 0.0f || g_JumpAnim.airborne || g_JumpAnim.u != 0.0f ||
+            g_LaneAnim.lean != 0.0f || g_RunPhase != 0.0f)
             g_CsAnimDirty = true;
         g_CsPrevChar = g_PlayerCharacter;
+    }
+    // Suja a animação nos quadros logo antes de cada clique em "Personagem: ..."
+    // (0.4 s e 3.4 s, o clique age 2 quadros depois): a troca tem de zerar tudo.
+    g_CsDirtied = false;
+    if (g_Game.mode == GameMode::MENU &&
+        ((g_CsFrame >= 20 && g_CsFrame <= 27) || (g_CsFrame >= 200 && g_CsFrame <= 209)))
+    {
+        g_DeathTime = 1.0f;
+        g_JumpAnim.airborne = true;
+        g_JumpAnim.u = 0.5f;
+        g_LaneAnim.lean = 0.7f;
+        g_RunPhase = 2.0f;
+        g_CsDirtied = true;
     }
     if (g_Game.mode == GameMode::MENU && g_PlayerCharacter == 1)
         g_CsMenuGuria = true;
@@ -1889,6 +1912,12 @@ static bool Check_character_select(std::string* why)
         snprintf(buf, sizeof(buf),
                  "guria no menu = %d, jogando de guria = %d, jogando de guri depois = %d, trocas = %d (2)",
                  (int)g_CsMenuGuria, (int)g_CsPlayGuria, (int)g_CsPlayGuriAgain, g_CsSwitches);
+        *why = buf;
+        return false;
+    }
+    if (g_CsDirtySwitches != 2)
+    {
+        snprintf(buf, sizeof(buf), "o hook sujou o estado antes de %d das 2 trocas", g_CsDirtySwitches);
         *why = buf;
         return false;
     }

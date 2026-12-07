@@ -322,6 +322,7 @@ int g_PlayerCharacter = PLAYER_CHARACTER_GURI;
 const int MAX_BONES = 32;
 void LoadPlayerCharacter(int index, const char* glb_path);
 
+const float FIELD_OF_VIEW = 3.141592f / 3.0f; // campo de visão vertical da projeção
 const float PLAYER_MODEL_YAW    = 3.14159265f;
 const float RUN_CYCLE_PER_METER = 0.75f; // rad de fase da passada por metro corrido (2*pi = 1 ciclo)
 // Estado das animações: g_JumpAnim (fase do voo e do pouso), g_LaneAnim
@@ -338,6 +339,7 @@ std::vector<glm::mat4> g_PlayerSkin;
 glm::mat4 g_PlayerModel;
 void ComputePlayerFrame(const Player& player, const TrackFrame& frame);
 void DrawPlayer();
+CameraPose MenuShowcasePose(const Track& track, const Player& player);
 
 // Obstáculos: cada tipo é um modelo escalado para que a sua AABB coincida com
 // a caixa de colisão (a união de ObstacleParts), cujas medidas vêm da tabela
@@ -881,6 +883,13 @@ int main(int argc, char* argv[])
             g_JumpAnim.Step(g_Game.player.grounded, g_Game.player.vy, dt, JUMP_VELOCITY, JUMP_LAND_TIME);
             g_LaneAnim.Step(g_Game.player.x, g_Game.player.lane * LANE_WIDTH, dt);
         }
+        else if (g_Game.mode == GameMode::MENU)
+        {
+            // Vitrine do menu: o personagem escolhido corre no lugar (só a fase
+            // da passada anda; a lógica do jogo segue parada).
+            g_RunPhase = std::fmod(g_RunPhase + RUN_CYCLE_PER_METER * PLAYER_START_SPEED * dt,
+                                   6.2831853f);
+        }
         g_DeathTime = g_Game.mode == GameMode::GAME_OVER ? g_DeathTime + dt : 0.0f;
 
         const Player& player = g_Game.player;
@@ -936,7 +945,11 @@ int main(int argc, char* argv[])
         // (ThirdPersonCamera) ou a câmera livre (FreeCamera), ambas em
         // camera.cpp; cada uma devolve posição, view vector e up. Veja slides
         // 195-227 e 229-234 do documento Aula_08_Sistemas_de_Coordenadas.pdf.
-        CameraPose pose = free_camera ? g_FreeCamera.Pose() : g_Camera.Pose();
+        // No MENU a câmera é a "vitrine" (MenuShowcasePose): à frente do
+        // jogador, olhando de volta para ele.
+        CameraPose pose = free_camera ? g_FreeCamera.Pose()
+                        : g_Game.mode == GameMode::MENU ? MenuShowcasePose(g_Game.track, player)
+                        : g_Camera.Pose();
 
         // Computamos a matriz "View" utilizando os parâmetros da câmera para
         // definir o sistema de coordenadas da câmera.  Veja slides 2-14, 184-190 e 236-242 do documento Aula_08_Sistemas_de_Coordenadas.pdf.
@@ -951,7 +964,7 @@ int main(int argc, char* argv[])
         float farplane  = -250.0f; // Posição do "far plane" (além do trecho gerado à frente)
 
         // Para definição do field of view (FOV), veja slides 205-215 do documento Aula_09_Projecoes.pdf.
-        float field_of_view = 3.141592f / 3.0f;
+        float field_of_view = FIELD_OF_VIEW;
         glm::mat4 projection = Matrix_Perspective(field_of_view, g_ScreenRatio, nearplane, farplane);
 
         // Enviamos as matrizes "view" e "projection" para a placa de vídeo
@@ -1384,6 +1397,38 @@ static glm::mat4 TrackPlacement(const TrackFrame& f, float x, float y, float yaw
 {
     glm::vec4 p = f.position + f.right * x + glm::vec4(0.0f, y, 0.0f, 0.0f);
     return Matrix_Translate(p.x, p.y, p.z) * Matrix_Rotate_Y(f.heading + yaw);
+}
+
+// Câmera da vitrine do menu: no referencial da pista no s do jogador, fica
+// MENU_CAMERA_AHEAD m à frente dele (o personagem corre para a frente, então
+// vê-se o rosto), um pouco para o lado e na altura do peito, e olha de volta.
+// O alvo é deslocado para o lado da tela oposto ao menu: com a janela do menu
+// à esquerda, o personagem cai no terço direito da tela, inteiro (boné aos
+// tênis). A deriva horizontal usa o "right" da própria câmera.
+const float MENU_CAMERA_AHEAD     = 3.6f;  // m à frente do jogador
+const float MENU_CAMERA_SIDE      = 0.35f; // m para o lado (right da pista)
+const float MENU_CAMERA_HEIGHT    = 1.05f; // m acima do chão
+const float MENU_CAMERA_LOOK_Y    = 0.85f; // m, altura do ponto olhado (centro do personagem)
+const float MENU_CAMERA_SCREEN_X  = 0.68f; // posição do personagem na tela, em NDC (-1..1)
+CameraPose MenuShowcasePose(const Track& track, const Player& player)
+{
+    const TrackFrame at = track.FrameAt(player.s);
+    const TrackFrame ahead = track.FrameAt(player.s + MENU_CAMERA_AHEAD);
+    const glm::vec4 up = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
+    const glm::vec4 character = at.position + at.right * player.x + up * MENU_CAMERA_LOOK_Y;
+    const glm::vec4 position = ahead.position + ahead.right * (player.x + MENU_CAMERA_SIDE)
+                             + up * MENU_CAMERA_HEIGHT;
+    // Olhando para o personagem; para ele aparecer em NDC x = MENU_CAMERA_SCREEN_X
+    // o alvo anda para o lado oposto do right da câmera por tan(fov/2)*razão*x*distância.
+    glm::vec4 view = character - position;
+    const glm::vec4 cam_right = crossproduct(view, up) / norm(crossproduct(view, up));
+    const float dist = norm(view);
+    const float shift = std::tan(0.5f * FIELD_OF_VIEW) * g_ScreenRatio * MENU_CAMERA_SCREEN_X * dist;
+    CameraPose pose;
+    pose.position = position;
+    pose.view_vector = (character - cam_right * shift) - position;
+    pose.up = up;
+    return pose;
 }
 
 // Pose do jogador no quadro: ComputePlayerPose (player_pose.cpp) escolhe e
@@ -2347,6 +2392,22 @@ static void GuiBeginCentered(const char* id, float min_width_em, float top_margi
                            ImGuiWindowFlags_NoNav);
 }
 
+// Janela do menu principal: encostada à esquerda (a vitrine com o personagem
+// escolhido ocupa o terço direito da tela). Mesmas regras de escala/rolagem.
+static void GuiBeginLeft(const char* id, float min_width_em)
+{
+    const ImGuiViewport* vp = ImGui::GetMainViewport();
+    const float margin = 0.03f * vp->Size.x;
+    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + margin, vp->Pos.y + 0.5f * vp->Size.y),
+                            ImGuiCond_Always, ImVec2(0.0f, 0.5f));
+    ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(min_width_em * ImGui::GetFontSize(), vp->Size.x - margin), 0.0f),
+                                        ImVec2(vp->Size.x - margin, vp->Size.y));
+    ImGui::Begin(id, NULL, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                           ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize |
+                           ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                           ImGuiWindowFlags_NoNav);
+}
+
 // Escurece a cena 3D atrás das janelas de menu, pausa e fim de jogo.
 static void GuiDimBackground()
 {
@@ -2384,8 +2445,8 @@ static void GuiControlsTable()
 
 static void Gui_Menu(GLFWwindow* window)
 {
-    GuiDimBackground();
-    GuiBeginCentered("##menu", 17.0f);
+    // Sem escurecer o fundo: o personagem da vitrine aparece com as cores normais.
+    GuiBeginLeft("##menu", 17.0f);
     GuiTitle("RAIL RUSH", GUI_ACCENT, 3.0f);
     GuiTextCentered("Corra pelos trilhos, desvie dos trens", GUI_TEXT_DIM);
     GuiTextCentered("e junte moedas!", GUI_TEXT_DIM);

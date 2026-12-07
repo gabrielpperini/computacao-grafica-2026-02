@@ -441,3 +441,8 @@ em `Test_FeetNotBelowGround`), `tools/gen_models.py` (sem `model_player`), `data
 
 **Gerado:** `src/main.cpp` (`SelectPlayerCharacter`, botão no `Gui_Menu`), `src/autotest.cpp` (cenário
 `character_select`).
+
+Rodada de correção (decisão do controlador, em `docs/prompts/animacao-esqueletica-task-5.md`): janela do menu
+à esquerda, câmera "vitrine" à frente do jogador no MENU e personagem correndo no lugar; E2E sujando o estado
+de animação antes da troca. **Gerado:** `src/main.cpp` (`MenuShowcasePose`, `GuiBeginLeft`, passada no MENU),
+`src/autotest.cpp` (`Hook_CharacterSelect`).
