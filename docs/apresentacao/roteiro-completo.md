@@ -46,12 +46,15 @@ Deck: https://claude.ai/artifact/ArZHWCZMndh1ddtqHjMpWv
 
 ## 3. Arquitetura — 0:50
 
-> Uma decisão que guiou o projeto inteiro: a lógica do jogo não depende de OpenGL. A pista, o jogo, as
-> colisões, as câmeras, a curva de Bézier, as partículas e o esqueleto do personagem são módulos que não
-> sabem o que é uma janela. Só o main.cpp e os shaders desenham. Além disso, o jogo inteiro raciocina em
-> coordenadas de pista (lateral, altura e distância percorrida), como se a pista fosse reta; só na hora
-> de desenhar é que convertemos para o mundo, seguindo as curvas. Isso deixou as colisões simples e
-> permitiu testar quase tudo sem abrir janela.
+> O código é dividido em módulos, cada um cuidando de uma parte do jogo: o track.cpp monta a pista com retas,
+> curvas e túneis; o game.cpp tem as regras, o jogador, os obstáculos e a pontuação; o collisions.cpp tem
+> todos os testes de intersecção; e há módulos próprios para as câmeras, a curva de Bézier, as partículas e o
+> esqueleto do personagem. O main.cpp e os shaders cuidam da janela e do desenho. A cada quadro, as teclas
+> entram, o jogo avança com o Δt, a câmera se ajusta e a cena é desenhada a partir desse estado.
+
+> Uma decisão que simplificou muito: o jogo raciocina em coordenadas de pista (lateral, altura e distância
+> percorrida), como se a pista fosse reta. Só na hora de desenhar convertemos para o mundo, seguindo as
+> curvas. Assim as colisões ficam simples e funcionam igual na reta e na curva.
 
 ## 4. Matrizes e câmeras — 1:30 · demos 2 `demo_curve_tunnel` e 3 `demo_free_camera`
 
@@ -144,8 +147,8 @@ Deck: https://claude.ai/artifact/ArZHWCZMndh1ddtqHjMpWv
 > bugs de colisão, Z-fighting e build; e na preparação desta apresentação, com as demos e o deck.
 
 > E foi por causa da IA que criamos os testes: eles existem para ela não alucinar nem quebrar código que já
-> funcionava. Uma mudança só entrava com tudo passando. Como a lógica não depende de OpenGL, são 190 testes
-> com assert que rodam sem janela, por exemplo garantindo que o gerador sempre deixa uma faixa passável. E
+> funcionava. Uma mudança só entrava com tudo passando. Como a lógica fica separada do desenho, são 190 testes
+> com assert que rodam sem abrir o jogo, por exemplo garantindo que o gerador sempre deixa uma faixa passável. E
 > 49 cenários de ponta a ponta rodam o executável de verdade, com teclas injetadas, screenshots e checagem
 > de erros de OpenGL; seis deles são exatamente as demos que vocês acabaram de ver.
 

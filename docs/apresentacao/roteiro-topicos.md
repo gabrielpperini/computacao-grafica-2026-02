@@ -29,10 +29,11 @@ Deck: https://claude.ai/artifact/ArZHWCZMndh1ddtqHjMpWv · demos: `bash tests/ru
 - Pontos = distância + moedas; citar ímã, tênis, x2 e cofrinho.
 
 ## 3. Arquitetura — 0:50
-- Lógica sem OpenGL: track, game, collisions, camera, bezier, particles, skeleton.
-- Só main.cpp e shaders desenham.
-- Coordenadas de pista (lateral, altura, s): colisão "em linha reta", desenho converte para o mundo.
-- Consequência: dá para testar sem janela (gancho para o slide 9, IA e testes).
+- Um módulo por parte do jogo: track (pista), game (regras, jogador, obstáculos, pontos), collisions
+  (intersecções), camera, bezier, particles, skeleton/player_pose; main.cpp e shaders desenham.
+- A cada quadro: teclas → Game::Update(dt) → câmera → desenho a partir do estado.
+- Coordenadas de pista (lateral, altura, s): o jogo pensa em linha reta, o desenho converte para o mundo com
+  as curvas; colisão igual na reta e na curva.
 
 ## 4. Matrizes e câmeras — 1:30 · `demo_curve_tunnel` → `demo_free_camera`
 - Matrix_Camera_View, Matrix_Perspective, Matrix_Orthographic; nenhuma função de matriz da GLM/GLU.
@@ -76,7 +77,7 @@ Deck: https://claude.ai/artifact/ArZHWCZMndh1ddtqHjMpWv · demos: `bash tests/ru
   esquelética), modelos procedurais, depuração (colisão, Z-fighting, build), demos e deck.
 - Os testes foram criados por causa da IA: para ela não alucinar nem quebrar o que já funcionava; mudança só
   entrava com tudo passando.
-- 190 testes de lógica com assert, sem janela (ex.: sempre há faixa passável).
+- 190 testes de lógica com assert, sem abrir o jogo (ex.: sempre há faixa passável).
 - 49 cenários E2E no executável real (teclas injetadas, screenshots, glGetError); 6 são as demos de hoje.
 - Se perguntarem: cenário mais pesado em 11 ms por quadro, falha acima de 16 ms.
 

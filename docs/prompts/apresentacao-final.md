@@ -100,3 +100,9 @@ Slide 10 do deck e seção 10 dos dois roteiros: só a ferramenta (Claude Code) 
 > quero que tu coloque a parte de testes junto com IA pq os testes foram criados pra ia nao entrar em alucinacao ou quebrar outro codigo
 
 O slide de testes saiu do deck e virou a coluna "Por que os testes" do slide de IA (10 slides no total); nos roteiros, as seções 9 e 10 viraram "9. Uso de IA e testes" (1:20).
+
+## Slide de arquitetura (2026-12-07)
+
+> nao foca nisso de usar ou nao open GL, só explica a arquitetura em geral
+
+Slide 3 e seção 3 dos roteiros: módulos e o que cada um faz, o fluxo de um quadro e as coordenadas de pista; sem a coluna "Usa GL?" nem a ênfase em "não depender de OpenGL".
