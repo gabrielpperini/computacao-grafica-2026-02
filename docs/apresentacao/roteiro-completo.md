@@ -146,11 +146,11 @@ Deck: https://claude.ai/artifact/ArZHWCZMndh1ddtqHjMpWv
 
 ## 10. Uso de IA — 0:40
 
-> Sobre o uso de IA: o histórico tem 95 commits, 87 deles marcados com o prefixo "IA:", e os prompts
-> estão registrados no PROMPTS.md e em 39 arquivos em docs/prompts.
-
-> **[Análise crítica da dupla — escrever com as nossas palavras: onde a IA ajudou, onde atrapalhou, o que
-> revisamos à mão.]**
+> A ferramenta de IA que usamos foi o Claude Code. Ele ajudou no planejamento, com o plano de implementação
+> em fases a partir da especificação; na escrita do código da pista, das colisões, das câmeras, dos shaders,
+> das partículas e da animação esquelética; no script que gera os modelos procedurais; nos testes de lógica
+> e de ponta a ponta; na depuração e revisão, achando bugs de colisão, Z-fighting e build; e na preparação
+> desta apresentação, com as demos ao vivo e o deck.
 
 ## 11. Encerramento — 0:20
 

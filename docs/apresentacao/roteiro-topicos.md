@@ -77,8 +77,9 @@ Deck: https://claude.ai/artifact/ArZHWCZMndh1ddtqHjMpWv · demos: `bash tests/ru
 - Cenário mais pesado: 11 ms por quadro (Mac, build de depuração); teste falha acima de 16 ms.
 
 ## 10. Uso de IA — 0:40
-- Fatos: 95 commits, 87 com "IA:", prompts no PROMPTS.md + 39 arquivos em docs/prompts.
-- Análise crítica: **a dupla escreve** (onde ajudou, onde atrapalhou, o que revisamos).
+- Ferramenta: Claude Code (só ela; sem números).
+- Ajudou em: planejamento (plano em fases), código (pista, colisões, câmeras, shaders, partículas, animação
+  esquelética), modelos procedurais, testes de lógica e E2E, depuração e revisão, demos e deck.
 
 ## 11. Encerramento — 0:20
 - Agradecer; perguntas.

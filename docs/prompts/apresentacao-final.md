@@ -88,3 +88,9 @@ depois pode seguir
 ```
 
 (Com isso a versão completa do roteiro não divide a fala entre os integrantes.)
+
+## Ajuste do slide de uso de IA (2026-12-07)
+
+> na parte de uso de IA coloca só a IA que foi usada que foi o claude code, nao coloca quantidades nem nada, só fala no que ela ajudou
+
+Slide 10 do deck e seção 10 dos dois roteiros: só a ferramenta (Claude Code) e onde ajudou; sem números de commits nem espaço para análise crítica.
