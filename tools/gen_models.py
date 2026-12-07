@@ -58,6 +58,9 @@ SWATCH_COLORS = [
     ("light_blue", (150, 196, 244)), ("green", (60, 172, 84)), ("purple", (132, 78, 204)),
     ("light_purple", (196, 160, 240)), ("brown", (122, 80, 44)), ("concrete", (168, 168, 162)),
     ("glow", (255, 232, 150)), ("navy", (36, 52, 110)),
+    # Personagem (model_player): pele, cabelo, jeans, mochila e tênis.
+    ("skin", (244, 196, 156)), ("dark_brown", (78, 48, 28)), ("denim", (56, 86, 148)),
+    ("light_denim", (126, 160, 210)), ("teal", (28, 158, 160)), ("lime", (156, 214, 52)),
 ]
 SWATCH_INDEX = {name: i for i, (name, _) in enumerate(SWATCH_COLORS)}
 
@@ -709,6 +712,203 @@ def model_flying_pig():
 
 
 # ---------------------------------------------------------------------------
+# Personagem do jogador: original, em estilo cartoon (cabeça grande, boné,
+# moletom, mochila, fone de ouvido, jeans dobrado e tênis grandes). Oito objetos com os
+# nomes que DrawPlayer() (main.cpp) espera: "torso", "head", "leg-left" e
+# "leg-right" (coxas), "shin-left" e "shin-right" (canelas, filhas das coxas),
+# "arm-left" e "arm-right". O personagem olha para +Z, então a
+# esquerda DELE fica em +X. DrawPlayer() gira braços e pernas em torno do
+# centro do TOPO da AABB de cada parte: o topo do braço é o ombro, o da coxa
+# é o quadril e o da canela é o joelho. Altura total 1.8 m (= PLAYER_HEIGHT, escala ~1 no jogo).
+# ---------------------------------------------------------------------------
+
+PLAYER_HIP_Y = 0.75        # topo das pernas (pivô do quadril)
+PLAYER_HIP_X = 0.105       # distância lateral de cada perna ao centro
+PLAYER_SHOULDER_X = 0.255  # centro lateral de cada braço
+PLAYER_SHOULDER_Y = 1.17   # centro da esfera do ombro
+
+
+PLAYER_KNEE_Y = 0.41       # joelho: base da coxa e topo da canela (pivô do joelho)
+
+
+def player_thigh(name, sx):
+    """Coxa: quadril, calça jeans até o joelho e a esfera do joelho (cobre a
+    junta quando a canela dobra). Topo da AABB = quadril."""
+    x = sx * PLAYER_HIP_X
+    parts = [
+        ellipsoid("p", (x, PLAYER_HIP_Y - 0.075, 0.0), (0.105, 0.075, 0.105), "denim", nu=20, nv=10),  # quadril
+        superellipsoid("p", (x, 0.565, 0.0), (0.09, 0.165, 0.09), 2.4, "denim", nu=20, nv=10),        # coxa
+        ellipsoid("p", (x, PLAYER_KNEE_Y, 0.0), (0.088, 0.088, 0.088), "denim", nu=18, nv=10),        # joelho
+    ]
+    return merged(name, parts)
+
+
+def player_shin(name, sx):
+    """Canela: calça do joelho para baixo, barra dobrada, meia e tênis (bico
+    em +Z). Topo da AABB = joelho."""
+    x = sx * PLAYER_HIP_X
+    parts = [
+        superellipsoid("p", (x, 0.285, 0.0), (0.085, PLAYER_KNEE_Y - 0.285, 0.085), 2.4, "denim",
+                       nu=20, nv=10),                                                                   # calça
+        cylinder("p", (x, 0.15, 0.0), 0.092, 0.07, "light_denim", segments=20),                       # barra
+        cylinder("p", (x, 0.13, -0.01), 0.06, 0.04, "white", segments=16, caps=False),                # meia
+        # Tênis: solado branco, cabedal verde-limão, biqueira branca e gola escura.
+        superellipsoid("p", (x, 0.03, 0.02), (0.088, 0.03, 0.155), 4.0, "white", nu=24, nv=10),
+        superellipsoid("p", (x, 0.095, 0.0), (0.082, 0.07, 0.125), 3.0, "lime", nu=24, nv=12),
+        ellipsoid("p", (x, 0.06, 0.12), (0.075, 0.05, 0.06), "white", nu=16, nv=8),
+        cylinder("p", (x, 0.15, -0.03), 0.065, 0.02, "dark", segments=16),
+    ]
+    # Faixa lateral do tênis (dos dois lados).
+    parts.append(box("p", (x - 0.085, 0.07, -0.07), (x + 0.085, 0.10, 0.05), color="teal"))
+    return merged(name, parts)
+
+
+def player_arm(name, sx):
+    """Braço: ombro arredondado, manga do moletom, punho branco e mão."""
+    x = sx * PLAYER_SHOULDER_X
+    parts = [
+        ellipsoid("p", (x, PLAYER_SHOULDER_Y, 0.0), (0.075, 0.075, 0.075), "orange", nu=18, nv=10),   # ombro
+        superellipsoid("p", (x, 1.005, 0.0), (0.066, 0.17, 0.066), 2.4, "orange", nu=18, nv=12),     # manga
+        cylinder("p", (x, 0.82, 0.0), 0.07, 0.05, "white", segments=18),                              # punho
+        ellipsoid("p", (x, 0.765, 0.01), (0.055, 0.068, 0.05), "skin", nu=16, nv=10),                # mão
+    ]
+    return merged(name, parts)
+
+
+def player_torso():
+    """Tronco: moletom laranja com bolso canguru, cordões do capuz, capuz
+    caído nas costas, pescoço e mochila azul-petróleo com alças."""
+    parts = [
+        superellipsoid("p", (0.0, 0.975, 0.0), (0.2, 0.255, 0.135), 3.0, "orange", nu=32, nv=16),    # moletom
+        box("p", (-0.11, 0.78, 0.115), (0.11, 0.9, 0.142), color="dark_red"),                          # bolso
+        cylinder("p", (0.0, 1.17, 0.0), 0.065, 0.12, "skin", segments=18),                             # pescoço
+        ellipsoid("p", (0.0, 1.2, -0.085), (0.15, 0.07, 0.08), "orange", nu=20, nv=10),               # capuz
+        superellipsoid("p", (0.0, 1.0, -0.19), (0.15, 0.18, 0.07), 3.0, "teal", nu=24, nv=12),        # mochila
+        superellipsoid("p", (0.0, 0.93, -0.255), (0.1, 0.08, 0.025), 3.0, "navy", nu=16, nv=8),       # bolso
+    ]
+    for sx in (-1.0, 1.0):
+        # Cordões do capuz (frente) e alças da mochila (por cima do ombro).
+        parts.append(cylinder("p", (sx * 0.045, 1.02, 0.128), 0.01, 0.14, "white", segments=8))
+        parts.append(ellipsoid("p", (sx * 0.045, 1.02, 0.128), (0.016, 0.016, 0.016), "white", nu=8, nv=6))
+        parts.append(box("p", (sx * 0.12 - 0.025, 0.86, 0.125), (sx * 0.12 + 0.025, 1.21, 0.14), color="navy"))
+        parts.append(box("p", (sx * 0.12 - 0.025, 1.205, -0.16), (sx * 0.12 + 0.025, 1.23, 0.14), color="navy"))
+    return merged("torso", parts)
+
+
+def cap_dome(name, center, radii, ph_min, color, nu=32, nv=10):
+    """Copa do boné: elipsoide da latitude ph_min (rad, < 0 = um pouco abaixo
+    do equador) até o polo de cima; a borda de baixo fica aberta (escondida
+    pela cabeça)."""
+    cx, cy, cz = center
+    rx, ry, rz = radii
+
+    def fn(u, v):
+        th = 2 * math.pi * u
+        ph = ph_min + (math.pi / 2 - ph_min) * v
+        return (cx + rx * math.cos(ph) * math.sin(th), cy + ry * math.sin(ph), cz + rz * math.cos(ph) * math.cos(th))
+
+    def nf(u, v, p):
+        return ((p[0] - cx) / (rx * rx), (p[1] - cy) / (ry * ry), (p[2] - cz) / (rz * rz))
+
+    return parametric(name, fn, nu, nv, color, normal_fn=nf)
+
+
+def partial_ellipsoid(name, center, radii, th0, th1, ph_min_fn, color, nu=32, nv=12):
+    """Pedaço de elipsoide: azimute th de th0 a th1 (th = 0 aponta para +Z,
+    pi/2 para +X) e latitude de ph_min_fn(th) até o polo de cima. Usado no
+    cabelo (só atrás e dos lados, com a linha da nuca em curva)."""
+    cx, cy, cz = center
+    rx, ry, rz = radii
+
+    def fn(u, v):
+        th = th0 + (th1 - th0) * u
+        ph_min = ph_min_fn(th)
+        ph = ph_min + (math.pi / 2 - ph_min) * v
+        return (cx + rx * math.cos(ph) * math.sin(th), cy + ry * math.sin(ph), cz + rz * math.cos(ph) * math.cos(th))
+
+    def nf(u, v, p):
+        return ((p[0] - cx) / (rx * rx), (p[1] - cy) / (ry * ry), (p[2] - cz) / (rz * rz))
+
+    return parametric(name, fn, nu, nv, color, normal_fn=nf, closed_u=False)
+
+
+PLAYER_CAP_CENTER = (0.0, 1.54, -0.005)  # centro da copa do boné
+PLAYER_CAP_TILT = -0.22                  # rad em torno de X: frente sobe, trás desce (cobre a nuca)
+
+
+def player_cap():
+    """Boné em coordenadas próprias (origem no centro da copa), inclinado por
+    PLAYER_CAP_TILT e levado a PLAYER_CAP_CENTER: copa azul-petróleo, botão,
+    emblema na frente, aba verde-limão e, atrás, a abertura com a tira de
+    regulagem e a fivela."""
+    parts = [
+        cap_dome("p", (0.0, 0.0, 0.0), (0.218, 0.17, 0.21), -0.12, "teal", nu=36, nv=12),
+        ellipsoid("p", (0.0, 0.168, 0.0), (0.025, 0.014, 0.025), "lime", nu=12, nv=6),            # botão
+        ellipsoid("p", (0.0, 0.06, 0.193), (0.045, 0.045, 0.012), "white", nu=16, nv=8),          # emblema
+        ellipsoid("p", (0.0, 0.06, 0.201), (0.028, 0.028, 0.008), "lime", nu=14, nv=6),
+        # Atrás: abertura (o cabelo aparece), tira de regulagem e fivela.
+        ellipsoid("p", (0.0, 0.012, -0.204), (0.058, 0.042, 0.01), "dark_brown", nu=16, nv=8),
+        superellipsoid("p", (0.0, -0.006, -0.213), (0.066, 0.011, 0.008), 3.0, "lime", nu=16, nv=6),
+        box("p", (0.02, -0.02, -0.226), (0.045, 0.008, -0.214), color="white"),
+    ]
+    # Aba: placa arredondada que sai da frente da copa, inclinada para baixo.
+    brim = superellipsoid("p", (0.0, 0.0, 0.11), (0.165, 0.012, 0.12), 2.5, "lime", nu=28, nv=8)
+    brim.transform(lambda p: v_add(rot_x(p, 0.4), (0.0, -0.012, 0.13)), lambda n: rot_x(n, 0.4))
+    parts.append(brim)
+    cap = merged("p", parts)
+    cap.transform(lambda p: v_add(rot_x(p, PLAYER_CAP_TILT), PLAYER_CAP_CENTER),
+                  lambda n: rot_x(n, PLAYER_CAP_TILT))
+    return cap
+
+
+def hair_line(th):
+    """Latitude (rad) da borda de baixo do cabelo: desce até a nuca atrás
+    (-0.6) e fica na altura das orelhas dos lados (-0.15)."""
+    back = max(0.0, -math.cos(th))
+    return -0.15 - 0.45 * back ** 1.5
+
+
+def player_head():
+    """Cabeça grande de desenho animado: rosto, cabelo castanho curto (atrás
+    e dos lados, por baixo do boné), olhos grandes, sobrancelhas, nariz,
+    sorriso, conchas do fone e boné virado para a frente (player_cap)."""
+    hc = (0.0, 1.47, 0.01)  # centro da cabeça
+    parts = [
+        ellipsoid("p", hc, (0.2, 0.21, 0.19), "skin", nu=32, nv=18),                                   # rosto
+        # Cabelo curto: camada justa à cabeça, atrás e dos lados até as têmporas.
+        partial_ellipsoid("p", hc, (0.212, 0.222, 0.202), math.pi / 2 - 0.35, 3 * math.pi / 2 + 0.35,
+                          hair_line, "dark_brown", nu=40, nv=12),
+        ellipsoid("p", (0.0, 1.43, 0.2), (0.032, 0.03, 0.03), "skin", nu=12, nv=8),                   # nariz
+        torus_arc("p", (0.0, 1.405, 0.177), 0.06, 0.012, math.pi + 0.55, 2 * math.pi - 0.55,
+                  "dark_red", nu=14, nv=8),                                                             # sorriso
+        player_cap(),
+    ]
+    for sx in (-1.0, 1.0):
+        x = sx * 0.072
+        parts.append(ellipsoid("p", (x, 1.478, 0.17), (0.046, 0.054, 0.032), "white", nu=16, nv=10))   # olho
+        parts.append(ellipsoid("p", (x + sx * 0.004, 1.471, 0.195), (0.024, 0.03, 0.012), "black", nu=12, nv=8))
+        parts.append(ellipsoid("p", (x + sx * 0.012, 1.482, 0.205), (0.007, 0.008, 0.004), "white", nu=8, nv=6))
+        brow = box("p", (-0.038, -0.007, -0.01), (0.038, 0.007, 0.01), color="dark_brown")
+        brow.transform(lambda p, sx=sx: v_add(rot_z(p, -0.15 * sx), (sx * 0.074, 1.539, 0.178)),
+                       lambda n, sx=sx: rot_z(n, -0.15 * sx))
+        parts.append(brow)
+        # Concha do fone sobre a orelha (sem arco: ele ficaria sob o boné).
+        # (o cilindro cresce em +X a partir da base: base em 0.19 ou em -0.24)
+        parts.append(cylinder("p", (0.19 if sx > 0 else -0.24, 1.47, 0.0), 0.07, 0.05, "teal",
+                              segments=20, axis="x", side_color="dark"))
+        parts.append(ellipsoid("p", (sx * 0.24, 1.47, 0.0), (0.012, 0.05, 0.05), "lime", nu=14, nv=8))
+    return merged("head", parts)
+
+
+def model_player():
+    """Personagem do jogador (8 objetos: a perna é coxa + canela, com joelho)."""
+    return [player_torso(), player_head(),
+            player_thigh("leg-left", 1.0), player_thigh("leg-right", -1.0),
+            player_shin("shin-left", 1.0), player_shin("shin-right", -1.0),
+            player_arm("arm-left", 1.0), player_arm("arm-right", -1.0)]
+
+
+# ---------------------------------------------------------------------------
 # Túnel (Tarefa 4.2): módulo de abóbada e portal. Medidas IGUAIS às de
 # include/scenery.h (TUNNEL_*): alterar lá e aqui juntos. Estes modelos usam a
 # textura de tijolos (red_brick_diff_1k.jpg, Poly Haven), não o atlas: as UV
@@ -1109,6 +1309,7 @@ def main():
         ("powerup_multiplier.obj", [model_multiplier()], "Power-up: multiplicador x2"),
         ("piggy_bank.obj", [model_piggy_bank()], "Power-up: cofrinho"),
         ("flying_pig.obj", model_flying_pig(), "Porco voador (corpo + 2 asas)"),
+        ("player.obj", model_player(), "Personagem do jogador (6 partes articuladas, 1.8 m)"),
         ("tunnel_section.obj", [model_tunnel_section()], "Tunel: modulo de 4 m (abobada)",
          "data/castle_wall_slates_diff_1k.jpg (UV em metros / 2)"),
         ("tunnel_portal.obj", [model_tunnel_portal()], "Tunel: portal de entrada/saida",

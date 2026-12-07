@@ -21,8 +21,6 @@ castle_wall_slates_diff_1k.jpg https://polyhaven.com/a/castle_wall_slates abobad
 == Kenney (modelos OBJ + textura; licenca CC0, ver License.txt em cada pasta) ==
 kenney/train-kit/              Train Kit (1.1)            https://kenney.nl/assets/train-kit
   train-electric-subway-a/b/c.obj + .mtl, Textures/colormap.png   trem (3 carros de metro)
-kenney/blocky-characters/      Blocky Characters          https://kenney.nl/assets/blocky-characters
-  character-b.obj + .mtl, Textures/texture-b.png                   personagem do jogador
 kenney/city-kit-commercial/    City Kit (Commercial)      https://kenney.nl/assets/city-kit-commercial
   building-a/d/f/h.obj, building-skyscraper-a/e.obj (+ .mtl), Textures/colormap.png   predios
 kenney/city-kit-roads/         City Kit (Roads)           https://kenney.nl/assets/city-kit-roads
@@ -34,6 +32,7 @@ procedural/barrier_low.obj, barrier_high.obj, sign_board.obj       barreiras e p
 procedural/coin.obj                                                 moeda
 procedural/powerup_magnet.obj, powerup_sneaker.obj, powerup_multiplier.obj, piggy_bank.obj   power-ups
 procedural/flying_pig.obj                                           porco voador (corpo + 2 asas)
+procedural/player.obj                                               personagem do jogador (6 partes articuladas)
 procedural/tunnel_section.obj, tunnel_portal.obj                    tunel: modulo de abobada (4 m) e portal
   (estes dois tem UV em metros e usam castle_wall_slates_diff_1k.jpg (abobada) e red_brick_diff_1k.jpg
    (portal) acima, nao o atlas)

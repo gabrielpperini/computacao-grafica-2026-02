@@ -2118,6 +2118,145 @@ static bool Check_visual_audit(std::string* why)
     return true;
 }
 
+// player_model (personagem cartoon, data/procedural/player.obj): sem spawn, C
+// liga a câmera livre e o hook a põe em volta do jogador parado (frente, 3/4,
+// lado e costas, por cima), uma pose a cada PLAYER_POSE_TIME s, com a câmera a
+// ~2.5 m dele. Uma foto por pose, para inspecionar o modelo (rosto, partes
+// encaixadas, sem buracos); o final_check confere que todas as poses rodaram.
+struct PlayerPose
+{
+    const char* label;
+    float cam_ds, cam_x, cam_y;    // câmera relativa ao jogador (s, lateral, altura)
+    float look_y;                  // altura do ponto olhado (sobre o jogador)
+};
+static const float PLAYER_POSE_TIME  = 0.5f;
+static const float PLAYER_POSE_START = 0.2f;
+static const PlayerPose PLAYER_POSES[] = {
+    {"front",         -2.4f,  0.0f, 1.30f, 1.05f},
+    {"front_face",    -1.2f,  0.0f, 1.50f, 1.45f},
+    {"three_quarter", -1.8f,  1.6f, 1.40f, 1.00f},
+    {"side",           0.0f, -2.5f, 1.10f, 0.95f},
+    {"back_high",      2.2f,  0.6f, 2.40f, 1.00f},
+    {"back_head",      1.3f,  0.4f, 1.60f, 1.45f},
+};
+static const int PLAYER_POSE_COUNT = (int)(sizeof(PLAYER_POSES) / sizeof(PLAYER_POSES[0]));
+static int g_PlayerPoseFrame = 0;
+static int g_PlayerPoseMax   = -1;
+
+static void Hook_PlayerModel()
+{
+    ++g_PlayerPoseFrame;
+    if (g_Game.mode != GameMode::FREE_CAMERA)
+        return;
+    const float t = g_PlayerPoseFrame * Autotest_FixedDt();
+    const int k = (int)std::floor((t - PLAYER_POSE_START) / PLAYER_POSE_TIME);
+    if (k < 0 || k >= PLAYER_POSE_COUNT)
+        return;
+    g_PlayerPoseMax = std::max(g_PlayerPoseMax, k);
+    const PlayerPose& a = PLAYER_POSES[k];
+    // O jogador corre para s crescente (a câmera de 3ª pessoa fica em s - 6):
+    // cam_ds < 0 põe a câmera à frente dele, cam_ds > 0 atrás.
+    const float ps = g_Game.player.s, px = g_Game.player.x;
+    const glm::vec4 c = AuditPoint(ps - a.cam_ds, px + a.cam_x, a.cam_y);
+    const glm::vec4 l = AuditPoint(ps, px, a.look_y);
+    CameraPose pose;
+    pose.position = c;
+    pose.view_vector = l - c;
+    pose.up = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
+    g_FreeCamera.StartAt(pose);
+}
+
+static bool Check_player_model(std::string* why)
+{
+    if (g_PlayerPoseMax != PLAYER_POSE_COUNT - 1)
+    {
+        char buf[96];
+        snprintf(buf, sizeof(buf), "poses percorridas: %d de %d", g_PlayerPoseMax + 1, PLAYER_POSE_COUNT);
+        *why = buf;
+        return false;
+    }
+    return true;
+}
+
+// roll_animation (cambalhota do rolamento): sem spawn, S rola e a câmera livre
+// (C) congela o jogo em ROLL_FREEZES momentos do rolamento; a cada congelada
+// o hook põe a câmera do lado do jogador, à altura da "bola", e o roteiro
+// tira uma foto. Na 1ª congelada o hook põe uma barreira alta na faixa onde o
+// jogador vai estar na 3ª (meio da cambalhota, quando a "bola" está mais
+// alta): a foto mostra se ela passa sob a viga (vão de 1.1 m). O final_check
+// confere que todas as fotos caíram dentro do rolamento, com a fase crescendo
+// de uma para a outra, e que o jogador passou sob a barreira sem morrer.
+static const int   ROLL_FREEZES     = 5;
+static const float ROLL_PRESS_T     = 0.5f;  // S
+static const float ROLL_FIRST_C     = 0.58f; // 1ª congelada
+static const float ROLL_FREEZE_HOLD = 0.2f;  // tempo parado em cada congelada
+static const float ROLL_PLAY_GAP    = 0.1f;  // tempo jogando entre congeladas
+static int   g_RollFrame = 0;
+static int   g_RollShots = 0;
+static float g_RollTimerAt[ROLL_FREEZES];
+static bool  g_RollWasFree = false;
+static bool  g_RollBarrierPlaced = false;
+
+static void Hook_RollAnimation()
+{
+    ++g_RollFrame;
+    const bool free_cam = g_Game.mode == GameMode::FREE_CAMERA;
+    if (free_cam && !g_RollWasFree && g_RollShots < ROLL_FREEZES)
+        g_RollTimerAt[g_RollShots++] = g_Game.player.roll_timer;
+    if (free_cam && !g_RollBarrierPlaced)
+    {
+        // Entre a 1ª e a 3ª congelada o jogo anda 2 * ROLL_PLAY_GAP s.
+        const float s_mid = g_Game.player.s + g_Game.player.speed * 2.0f * ROLL_PLAY_GAP;
+        g_Game.obstacles.push_back(g_Game.MakeObstacle(ObstacleType::BARRIER_HIGH, g_Game.player.lane, s_mid));
+        g_RollBarrierPlaced = true;
+    }
+    g_RollWasFree = free_cam;
+    if (!free_cam)
+        return;
+    const float ps = g_Game.player.s, px = g_Game.player.x;
+    // De lado; na 3ª congelada (sob a barreira), de frente e um pouco de lado,
+    // para a folga entre a "bola" e a viga aparecer.
+    const bool under_barrier = g_RollShots == 3;
+    const glm::vec4 c = under_barrier ? AuditPoint(ps + 3.5f, px - 1.8f, 0.7f) : AuditPoint(ps, px - 4.2f, 1.1f);
+    const glm::vec4 l = AuditPoint(ps, px, 0.8f);
+    CameraPose pose;
+    pose.position = c;
+    pose.view_vector = l - c;
+    pose.up = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
+    g_FreeCamera.StartAt(pose);
+}
+
+static bool Check_roll_animation(std::string* why)
+{
+    char buf[200];
+    if (g_RollShots != ROLL_FREEZES)
+    {
+        snprintf(buf, sizeof(buf), "congeladas: %d de %d", g_RollShots, ROLL_FREEZES);
+        *why = buf;
+        return false;
+    }
+    if (!g_RollBarrierPlaced || g_Game.mode == GameMode::GAME_OVER)
+    {
+        snprintf(buf, sizeof(buf), "barreira posta = %d; game over = %d", (int)g_RollBarrierPlaced,
+                 (int)(g_Game.mode == GameMode::GAME_OVER));
+        *why = buf;
+        return false;
+    }
+    for (int i = 0; i < ROLL_FREEZES; ++i)
+    {
+        const bool inside = g_RollTimerAt[i] > 0.0f && g_RollTimerAt[i] < ROLL_DURATION;
+        const bool advanced = i == 0 || g_RollTimerAt[i] < g_RollTimerAt[i - 1] - 0.03f;
+        if (!inside || !advanced)
+        {
+            snprintf(buf, sizeof(buf), "congelada %d: roll_timer = %.3f (anterior %.3f)", i,
+                     g_RollTimerAt[i], i > 0 ? g_RollTimerAt[i - 1] : -1.0f);
+            *why = buf;
+            return false;
+        }
+    }
+    return true;
+}
+
 // free_camera_collision (colisão da câmera livre, 2026-11-04): a câmera livre não atravessa o
 // cenário. O hook põe a câmera em 3 poses e o roteiro segura uma tecla em
 // cada uma: (A) na faixa 1, a 2 m de altura, olhando para um trem parado 15 m
@@ -2857,6 +2996,48 @@ static std::vector<AutotestScenario> BuildScenarios()
         for (int k = 0; k < AUDIT_POSE_COUNT; ++k)
             s.steps.push_back(AutotestStep{AUDIT_START + (k + 0.85f) * AUDIT_POSE_TIME, 0, 0,
                                            AUDIT_POSES[k].label});
+        scenarios.push_back(s);
+    }
+
+    // player_model: o personagem visto de frente, de 3/4, de lado e de costas
+    // (veja Hook_PlayerModel); uma foto perto do fim de cada pose.
+    {
+        AutotestScenario s;
+        s.name        = "player_model";
+        s.duration    = PLAYER_POSE_START + PLAYER_POSE_COUNT * PLAYER_POSE_TIME + 0.1f;
+        s.final_check = Check_player_model;
+        s.setup       = SetupNoSpawn;
+        s.frame_hook  = Hook_PlayerModel;
+        s.steps.push_back(AutotestStep{0.1f, GLFW_KEY_C, GLFW_PRESS, NULL});
+        s.steps.push_back(AutotestStep{0.15f, GLFW_KEY_C, GLFW_RELEASE, NULL});
+        for (int k = 0; k < PLAYER_POSE_COUNT; ++k)
+            s.steps.push_back(AutotestStep{PLAYER_POSE_START + (k + 0.85f) * PLAYER_POSE_TIME, 0, 0,
+                                           PLAYER_POSES[k].label});
+        scenarios.push_back(s);
+    }
+
+    // roll_animation: fotos de lado em ROLL_FREEZES momentos da cambalhota
+    // (veja Hook_RollAnimation). Cada congelada: C, foto, C.
+    {
+        static const char* const ROLL_LABELS[ROLL_FREEZES] = {"roll_1", "roll_2", "roll_3", "roll_4", "roll_5"};
+        AutotestScenario s;
+        s.name        = "roll_animation";
+        s.final_check = Check_roll_animation;
+        s.setup       = SetupNoSpawn;
+        s.frame_hook  = Hook_RollAnimation;
+        s.steps.push_back(AutotestStep{ROLL_PRESS_T, GLFW_KEY_S, GLFW_PRESS, NULL});
+        s.steps.push_back(AutotestStep{ROLL_PRESS_T + 0.02f, GLFW_KEY_S, GLFW_RELEASE, NULL});
+        float t = ROLL_FIRST_C;
+        for (int k = 0; k < ROLL_FREEZES; ++k)
+        {
+            s.steps.push_back(AutotestStep{t, GLFW_KEY_C, GLFW_PRESS, NULL});
+            s.steps.push_back(AutotestStep{t + 0.02f, GLFW_KEY_C, GLFW_RELEASE, NULL});
+            s.steps.push_back(AutotestStep{t + 0.15f, 0, 0, ROLL_LABELS[k]});
+            s.steps.push_back(AutotestStep{t + ROLL_FREEZE_HOLD, GLFW_KEY_C, GLFW_PRESS, NULL});
+            s.steps.push_back(AutotestStep{t + ROLL_FREEZE_HOLD + 0.02f, GLFW_KEY_C, GLFW_RELEASE, NULL});
+            t += ROLL_FREEZE_HOLD + ROLL_PLAY_GAP;
+        }
+        s.duration = t + 0.2f;
         scenarios.push_back(s);
     }
 
