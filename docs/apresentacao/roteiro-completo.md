@@ -27,7 +27,8 @@ Deck: https://claude.ai/artifact/ArZHWCZMndh1ddtqHjMpWv
 
 ## 2. O jogo — 1:00 · demo 1 `demo_menu`
 
-> A ideia cabe numa frase: corra pelos trilhos, desvie dos trens e junte moedas. O personagem corre
+> O jogo é inspirado no Subway Surfers, e a ideia cabe numa frase: corra pelos trilhos, desvie dos trens
+> e junte moedas. O personagem corre
 > sozinho e vai acelerando; o jogador troca entre três faixas, pula as barreiras baixas e rola por baixo
 > das altas. Os obstáculos são gerados em trechos de 30 metros, com uma garantia: sempre existe pelo
 > menos uma faixa livre.

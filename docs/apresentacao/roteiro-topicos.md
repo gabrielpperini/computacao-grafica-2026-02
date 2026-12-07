@@ -23,6 +23,7 @@ Deck: https://claude.ai/artifact/ArZHWCZMndh1ddtqHjMpWv · demos: `bash tests/ru
 - Avisar que a demo é ao vivo.
 
 ## 2. O jogo — 1:00 · `demo_menu`
+- Inspirado no Subway Surfers.
 - Frase: "corra pelos trilhos, desvie dos trens e junte moedas".
 - 3 faixas, pular, rolar; acelera com o tempo; trechos de 30 m, sempre uma faixa livre.
 - Na janela: mouse em "Personagem" (guri/guria) e "Jogar"; jogar ~20 s.

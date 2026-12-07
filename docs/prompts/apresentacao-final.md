@@ -106,3 +106,9 @@ O slide de testes saiu do deck e virou a coluna "Por que os testes" do slide de 
 > nao foca nisso de usar ou nao open GL, só explica a arquitetura em geral
 
 Slide 3 e seção 3 dos roteiros: módulos e o que cada um faz, o fluxo de um quadro e as coordenadas de pista; sem a coluna "Usa GL?" nem a ênfase em "não depender de OpenGL".
+
+## Inspiração no slide 2 (2026-12-07)
+
+> no segundo slide fala que é baseado no subway surfers
+
+Slide 2 (o 1º item virou "Inspirado no Subway Surfers") e seção 2 dos dois roteiros.
