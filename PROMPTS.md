@@ -541,3 +541,17 @@ do menu); `BuildingInstance.scale`/`faces_forward`; viaduto procedural (`model_o
 `data/procedural/overpass.obj`: tabuleiro com asfalto, faixas pintadas, muretas e pilares) desenhado no meio de
 cada túnel por `ComputeOverpasses`/`DrawOverpass`, com colisão da câmera livre; cenário E2E `overpass`;
 `FREE_CAMERA_TRACK_REACH` 30 → 33.5 m; `CLAUDE.md` atualizado.
+
+## 2026-12-07 — E2E imune a teclado e mouse reais
+
+**Ferramenta:** Claude Code (Claude Opus 5.5)
+
+**Prompt:**
+
+> arruma os e2e
+
+**Gerado:** na bateria completa, `game_over`, `roof_hop` e `ramp_side_block` falhavam só quando alguém digitava
+em outra janela (cada cenário abre uma janela que roubava o foco e recebia as teclas); isolados passavam. No
+`--autotest` a janela agora abre sem foco (`GLFW_FOCUSED`/`GLFW_FOCUS_ON_SHOW` desligados) e `KeyCallback()`
+(depois do `Correcao_KeyCallback`) e `CursorPosCallback()` ignoram a entrada real; o roteiro continua injetando
+por `HandleKey()`/`FreeCameraMouseLook()`. `CLAUDE.md` atualizado.

@@ -304,6 +304,7 @@ e, da revisão final, `focus_pause` (perder o foco/minimizar pausa: o hook chama
 mesmo tratamento dos callbacks de foco e minimização, que ignoram os eventos reais no autotest) e
 `free_camera_collision` (a câmera livre, posta pelo hook em 3 poses, voa contra a frente de um trem, desce até o
 chão e voa de lado contra um prédio; confere que para encostada, a menos de um sub-passo, sem entrar).
+No `--autotest` a janela abre **sem pegar o foco** e o teclado e o mouse reais são ignorados (`KeyCallback()`, depois do `Correcao_KeyCallback`, e `CursorPosCallback()` retornam com `Autotest_Active()`): dá para usar o computador durante a bateria sem mudar o resultado (antes, teclas digitadas em outra janela caíam no cenário e derrubavam `game_over`, `roof_hop` e `ramp_side_block`). No `--demo` a entrada real vale normalmente.
 `run_e2e.sh` roda tudo em ~10 min no Windows (o `marathon` sozinho leva ~30 s) e, se o comando `timeout` não existir
 (macOS padrão), roda os cenários sem limite de tempo (usa `gtimeout` se houver).
 **Não fixe valores de s ligados

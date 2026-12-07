@@ -691,6 +691,15 @@ int main(int argc, char* argv[])
     // Multisampling 4x: suaviza as bordas finas (trilhos) ao longe, que de
     // outra forma "piscam" (aliasing) com a câmera em movimento.
     glfwWindowHint(GLFW_SAMPLES, 4);
+    // No --autotest a janela abre sem pegar o foco: quem está digitando em
+    // outra janela durante a bateria do E2E não manda teclas para o cenário
+    // (uma seta ou um P no meio do roteiro mudava o resultado). Veja também
+    // KeyCallback() e CursorPosCallback(), que ignoram a entrada real ali.
+    if (fixed_dt)
+    {
+        glfwWindowHint(GLFW_FOCUSED, GLFW_FALSE);
+        glfwWindowHint(GLFW_FOCUS_ON_SHOW, GLFW_FALSE);
+    }
 
     window = glfwCreateWindow(800, 600, "Rail Rush - INF01047", NULL, NULL);
     if (!window)
@@ -3563,6 +3572,11 @@ void KeyCallback(GLFWwindow* window, int key, int scancode, int action, int mod)
     Correcao_KeyCallback(key, action, mod);
     // =======================
 
+    // No --autotest o roteiro injeta as teclas direto em HandleKey(); teclas
+    // reais (alguém digitando com a janela do E2E em foco) são ignoradas para o
+    // cenário continuar determinístico. Na --demo e no jogo, valem normalmente.
+    if (Autotest_Active())
+        return;
     HandleKey(window, key, action, mod);
 }
 
@@ -3692,6 +3706,9 @@ void FreeCameraMouseLook(float dx_pixels, float dy_pixels)
 // Chamada pela GLFW a cada movimento do cursor.
 void CursorPosCallback(GLFWwindow* window, double xpos, double ypos)
 {
+    // No --autotest o mouse vem só do roteiro (FreeCameraMouseLook direto).
+    if (Autotest_Active())
+        return;
     // Fora da câmera livre o movimento do cursor é só da GUI. Na câmera livre
     // ele sempre gira o olhar: o cursor está capturado (invisível) e as únicas
     // janelas na tela (HUD e dica) são NoInputs, então o ImGui nunca fica com
