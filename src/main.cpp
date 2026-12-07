@@ -486,6 +486,7 @@ void Gui_Frame(GLFWwindow* window);    // monta e desenha a GUI (depois da cena 
 void Gui_Shutdown();
 // Ações dos botões, também usadas pelos atalhos de teclado.
 void StartRunFromMenu();               // MENU -> PLAYING (corrida nova)
+void SelectPlayerCharacter(int index); // guri (0) ou guria (1), com a animação zerada
 void PauseRun(GLFWwindow* window);     // PLAYING/FREE_CAMERA -> PAUSED
 void ResumeRun();                      // PAUSED -> PLAYING
 void GoToMenu();                       // PAUSED/GAME_OVER -> MENU (corrida nova ao fundo)
@@ -2137,6 +2138,23 @@ void StartRunFromMenu()
     RestartRun(); // corrida nova, em PLAYING
 }
 
+// Escolhe o personagem do jogador (0 = guri, 1 = guria; outro valor é
+// ignorado) e zera o estado de animação, para o novo começar na pose de
+// corrida. As matrizes de pele (g_PlayerSkin) dependem da ordem das juntas de
+// cada esqueleto, mas não ficam velhas: ComputePlayerFrame() as refaz inteiras
+// em todo quadro, antes de qualquer desenho, e a GUI (que chama esta função)
+// roda depois da cena do quadro.
+void SelectPlayerCharacter(int index)
+{
+    if (index != PLAYER_CHARACTER_GURI && index != PLAYER_CHARACTER_GURIA)
+        return;
+    g_PlayerCharacter = index;
+    g_JumpAnim = JumpAnim();
+    g_LaneAnim = LaneAnim();
+    g_RunPhase = 0.0f;
+    g_DeathTime = 0.0f;
+}
+
 void PauseRun(GLFWwindow* window)
 {
     if (g_Game.mode == GameMode::FREE_CAMERA)
@@ -2376,6 +2394,9 @@ static void Gui_Menu(GLFWwindow* window)
     ImGui::Spacing();
     if (GuiButton("Jogar"))
         StartRunFromMenu();
+    // O rótulo é o personagem atual; o clique troca para o outro.
+    if (GuiButton(g_PlayerCharacter == PLAYER_CHARACTER_GURI ? "Personagem: Guri" : "Personagem: Guria"))
+        SelectPlayerCharacter(1 - g_PlayerCharacter);
     if (GuiButton("Controles"))
         g_GuiShowControls = true;
     if (GuiButton("Sair"))

@@ -77,6 +77,7 @@ extern ParticleSystem g_Particles;
 extern JumpAnim g_JumpAnim;
 extern LaneAnim g_LaneAnim;
 extern float g_DeathTime;
+extern int g_PlayerCharacter;
 
 // ---------------------------------------------------------------------------
 // Cenários
@@ -1846,6 +1847,71 @@ static bool CheckGameOverGui(bool via_menu, std::string* why)
 static bool Check_game_over_gui(std::string* why)  { return CheckGameOverGui(false, why); }
 static bool Check_game_over_menu(std::string* why) { return CheckGameOverGui(true, why); }
 
+// character_select (Tarefa 5 da animação esquelética): no menu o botão
+// "Personagem: Guri" troca para a guria (o rótulo vira "Personagem: Guria") e
+// "Jogar" corre com ela; pela pausa volta ao menu, o botão "Personagem: Guria"
+// troca de volta para o guri e "Jogar" corre com ele. O hook registra o
+// personagem em cada modo; o estado de animação é zerado a cada troca.
+static const float CHARACTER_SELECT_DURATION = 5.6f;
+static int  g_CsPrevChar       = 0;
+static int  g_CsSwitches       = 0;     // trocas de personagem vistas
+static bool g_CsMenuGuria      = false; // MENU com a guria escolhida
+static bool g_CsPlayGuria      = false; // PLAYING com a guria
+static bool g_CsPlayGuriAgain  = false; // PLAYING com o guri depois de ter sido a guria
+static bool g_CsAnimDirty      = false; // estado de animação sujo logo após uma troca
+static void Hook_CharacterSelect()
+{
+    if (g_PlayerCharacter != g_CsPrevChar)
+    {
+        ++g_CsSwitches;
+        if (g_DeathTime != 0.0f || g_JumpAnim.airborne || g_LaneAnim.lean != 0.0f)
+            g_CsAnimDirty = true;
+        g_CsPrevChar = g_PlayerCharacter;
+    }
+    if (g_Game.mode == GameMode::MENU && g_PlayerCharacter == 1)
+        g_CsMenuGuria = true;
+    if (g_Game.mode == GameMode::PLAYING && g_PlayerCharacter == 1)
+        g_CsPlayGuria = true;
+    if (g_Game.mode == GameMode::PLAYING && g_PlayerCharacter == 0 && g_CsPlayGuria)
+        g_CsPlayGuriAgain = true;
+}
+
+static bool Check_character_select(std::string* why)
+{
+    char buf[200];
+    if (g_Game.mode != GameMode::PLAYING)
+    {
+        *why = "esperava PLAYING no fim";
+        return false;
+    }
+    if (!g_CsMenuGuria || !g_CsPlayGuria || !g_CsPlayGuriAgain || g_CsSwitches != 2)
+    {
+        snprintf(buf, sizeof(buf),
+                 "guria no menu = %d, jogando de guria = %d, jogando de guri depois = %d, trocas = %d (2)",
+                 (int)g_CsMenuGuria, (int)g_CsPlayGuria, (int)g_CsPlayGuriAgain, g_CsSwitches);
+        *why = buf;
+        return false;
+    }
+    if (g_CsAnimDirty)
+    {
+        *why = "o estado de animacao nao foi zerado na troca";
+        return false;
+    }
+    if (g_PlayerCharacter != 0)
+    {
+        snprintf(buf, sizeof(buf), "personagem no fim = %d (esperava 0, o guri)", g_PlayerCharacter);
+        *why = buf;
+        return false;
+    }
+    if (g_Game.player.s < 10.0f)
+    {
+        snprintf(buf, sizeof(buf), "jogador quase nao correu (s = %.1f)", g_Game.player.s);
+        *why = buf;
+        return false;
+    }
+    return true;
+}
+
 // gui_small_window (Tarefa 7.1b): a tela "Controles" do menu não pode ser
 // cortada em janelas com menos de 600 px de altura. O hook encolhe a janela
 // para 640x400 (a GUI escala para 0.67x: a lista cabe e "Voltar" fica inteiro
@@ -3085,6 +3151,30 @@ static std::vector<AutotestScenario> BuildScenarios()
         s.steps.push_back(AutotestStep{3.6f, GLFW_KEY_ESCAPE, GLFW_PRESS, NULL});
         s.steps.push_back(AutotestStep{3.8f, 0, 0, NULL, 0, 0, "Continuar"});
         s.steps.push_back(AutotestStep{4.8f, 0, 0, "playing"});
+        scenarios.push_back(s);
+    }
+
+    // character_select: menu -> "Personagem: Guri" (vira guria) -> Jogar ->
+    // pausa -> Menu -> "Personagem: Guria" (volta ao guri) -> Jogar.
+    {
+        AutotestScenario s;
+        s.name          = "character_select";
+        s.duration      = CHARACTER_SELECT_DURATION;
+        s.final_check   = Check_character_select;
+        s.setup         = SetupNoSpawn;
+        s.frame_hook    = Hook_CharacterSelect;
+        s.start_in_menu = true;
+        s.steps.push_back(AutotestStep{0.3f, 0, 0, "menu_guri"});
+        s.steps.push_back(AutotestStep{0.4f, 0, 0, NULL, 0, 0, "Personagem: Guri"});
+        s.steps.push_back(AutotestStep{0.8f, 0, 0, "menu_guria"});
+        s.steps.push_back(AutotestStep{0.9f, 0, 0, NULL, 0, 0, "Jogar"});
+        s.steps.push_back(AutotestStep{2.8f, 0, 0, "play_guria"});
+        s.steps.push_back(AutotestStep{2.9f, GLFW_KEY_P, GLFW_PRESS, NULL});
+        s.steps.push_back(AutotestStep{3.1f, 0, 0, NULL, 0, 0, "Menu"});
+        s.steps.push_back(AutotestStep{3.4f, 0, 0, NULL, 0, 0, "Personagem: Guria"});
+        s.steps.push_back(AutotestStep{3.8f, 0, 0, "menu_guri_again"});
+        s.steps.push_back(AutotestStep{3.9f, 0, 0, NULL, 0, 0, "Jogar"});
+        s.steps.push_back(AutotestStep{5.4f, 0, 0, "play_guri"});
         scenarios.push_back(s);
     }
 

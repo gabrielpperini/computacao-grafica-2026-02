@@ -429,3 +429,15 @@ malha; morte no meio da cambalhota sem afundar no chão), `include/animation.h`/
 em `Test_FeetNotBelowGround`), `tools/gen_models.py` (sem `model_player`), `data/FONTES.txt`, comentário em
 `src/autotest.cpp`; apagados `data/procedural/player.obj`, as seis tabelas `data/kaykit/*.txt` e
 `tools/extract_run_cycle.py`.
+
+## 2026-12-07 — Animação esquelética, Tarefa 5: escolha entre o guri e a guria no menu
+
+**Ferramenta:** Claude Code (Claude Sonnet 5.5), subagente por tarefa
+
+**Prompt:** brief da Tarefa 5 do plano `animacao-esqueletica` (botão "Personagem: Guri/Guria" no menu,
+`SelectPlayerCharacter` com a animação zerada, cenário E2E `character_select`) e as decisões do coordenador
+(estado de animação e cache da pose zerados/refeitos na troca), copiados em
+`docs/prompts/animacao-esqueletica-task-5.md`.
+
+**Gerado:** `src/main.cpp` (`SelectPlayerCharacter`, botão no `Gui_Menu`), `src/autotest.cpp` (cenário
+`character_select`).
