@@ -497,3 +497,13 @@ trem e ve por dentro dele"
 **Gerado:** `include/camera.h`, `src/camera.cpp` (`CameraLateralClearOf`, constantes `CAMERA_SOLID_*`, parâmetro
 `solids` em `Snap`/`Update`, acessor `Lateral()`), `src/main.cpp` (`CameraObstacleSolids()`), `src/autotest.cpp`
 (cenário `tunnel_train_camera`), `tests/logic_tests.cpp` (`Test_CameraAvoidsTrainInTunnel`), `CLAUDE.md`.
+
+## 2026-12-07 — Bug: prédios fora do túnel escurecem com a câmera dentro dele
+
+**Ferramenta:** Claude Code (Claude Opus 5.5)
+
+**Prompt:** "vamos arrumar um bug de iluminacao agora, quando entro no tunnel, a cena fica escura, isso ta correto o
+problema é que os predios do fundo ficam escuros tambem que nao deveria, analisa e corrige"
+
+**Gerado:** `src/main.cpp` (o escurecimento do túnel passa dos uniforms globais de sol/ambiente para
+`tunnel_shape.w`, que só vale dentro do túnel), `include/scenery.h` (remove `TUNNEL_SUN_FACTOR`), `CLAUDE.md`.

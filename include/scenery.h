@@ -271,11 +271,11 @@ const float TUNNEL_CLEAR_MARGIN      = 1.5f;  // m
 // TUNNEL_LAMP_HEIGHT (logo abaixo da luminária emissiva).
 const float TUNNEL_LAMP_SPACING      = 10.0f; // m
 const float TUNNEL_LAMP_HEIGHT       = 6.5f;  // m
-// Escurecimento com a câmera dentro do túnel: o sol é multiplicado por
-// TUNNEL_SUN_FACTOR e o ambiente por TUNNEL_AMBIENT_FACTOR, numa rampa linear
-// de TUNNEL_DIM_TIME s (sem "piscar" na entrada/saída).
+// Escurecimento com a câmera dentro do túnel: o ambiente dos pontos DENTRO do
+// túnel é multiplicado por TUNNEL_AMBIENT_FACTOR (o sol já não chega a eles),
+// numa rampa linear de TUNNEL_DIM_TIME s (sem "piscar" na entrada/saída). O
+// que fica fora do túnel (prédios vistos pela boca) mantém a luz do dia.
 const float TUNNEL_DIM_TIME          = 0.5f;  // s
-const float TUNNEL_SUN_FACTOR        = 0.2f;
 const float TUNNEL_AMBIENT_FACTOR    = 0.6f;
 
 // Altura do teto (intradorso) na lateral x; 0 fora de |x| <= TUNNEL_INNER_HALF_WIDTH.

@@ -1045,20 +1045,16 @@ int main(int argc, char* argv[])
             light_col[3 * i + 1] = lc.y;
             light_col[3 * i + 2] = lc.z;
         }
-        // Câmera dentro do túnel: sol x TUNNEL_SUN_FACTOR e ambiente x
-        // TUNNEL_AMBIENT_FACTOR, interpolados pela rampa g_TunnelDimming.
-        const float sun_k = 1.0f + (TUNNEL_SUN_FACTOR - 1.0f) * g_TunnelDimming;
-        const float amb_k = 1.0f + (TUNNEL_AMBIENT_FACTOR - 1.0f) * g_TunnelDimming;
+        // Sol e luz indireta sempre com a intensidade do dia: o escurecimento
+        // com a câmera no túnel vale só para os pontos DENTRO dele (veja
+        // tunnel_shape.w abaixo). Antes ele multiplicava estes uniforms e
+        // escurecia a cena toda, inclusive os prédios vistos pela boca do túnel.
         glUniform4f(g_sun_direction_uniform, SUN_DIRECTION.x, SUN_DIRECTION.y, SUN_DIRECTION.z, 0.0f);
-        glUniform3f(g_sun_color_uniform, SUN_COLOR.x * sun_k, SUN_COLOR.y * sun_k, SUN_COLOR.z * sun_k);
-        glUniform3f(g_ambient_color_uniform, AMBIENT_COLOR.x * amb_k, AMBIENT_COLOR.y * amb_k,
-                    AMBIENT_COLOR.z * amb_k);
-        // A luz indireta vem do sol (rebatida pelo chão) e do céu: escurece com
-        // o ambiente quando a câmera entra no túnel.
-        glUniform3f(g_ambient_ground_color_uniform, AMBIENT_GROUND_COLOR.x * amb_k,
-                    AMBIENT_GROUND_COLOR.y * amb_k, AMBIENT_GROUND_COLOR.z * amb_k);
-        glUniform3f(g_sky_fill_color_uniform, SKY_FILL_COLOR.x * amb_k, SKY_FILL_COLOR.y * amb_k,
-                    SKY_FILL_COLOR.z * amb_k);
+        glUniform3f(g_sun_color_uniform, SUN_COLOR.x, SUN_COLOR.y, SUN_COLOR.z);
+        glUniform3f(g_ambient_color_uniform, AMBIENT_COLOR.x, AMBIENT_COLOR.y, AMBIENT_COLOR.z);
+        glUniform3f(g_ambient_ground_color_uniform, AMBIENT_GROUND_COLOR.x, AMBIENT_GROUND_COLOR.y,
+                    AMBIENT_GROUND_COLOR.z);
+        glUniform3f(g_sky_fill_color_uniform, SKY_FILL_COLOR.x, SKY_FILL_COLOR.y, SKY_FILL_COLOR.z);
         glUniform1i(g_num_point_lights_uniform, (GLint)picked_lamps.size());
         glUniform4fv(g_point_light_position_uniform, MAX_POINT_LIGHTS, light_pos);
         glUniform3fv(g_point_light_color_uniform, MAX_POINT_LIGHTS, light_col);
@@ -1088,7 +1084,14 @@ int main(int argc, char* argv[])
         glUniform1i(g_num_tunnels_uniform, num_tunnels);
         glUniform4fv(g_tunnel_start_uniform, MAX_SHADER_TUNNELS, tun_start);
         glUniform4fv(g_tunnel_forward_uniform, MAX_SHADER_TUNNELS, tun_fwd);
-        glUniform4f(g_tunnel_shape_uniform, mid_wall, TUNNEL_SPRING_HEIGHT, mid_wall, TUNNEL_INSIDE_AMBIENT);
+        // Fração do ambiente dentro do túnel. Com a CÂMERA lá dentro cai mais
+        // (x TUNNEL_AMBIENT_FACTOR, na rampa g_TunnelDimming): o interior fica
+        // mais escuro e o que está fora (SkyVisibility = 1) não muda. O sol já
+        // não chega a esses pontos, então isto equivale ao escurecimento antigo
+        // lá dentro.
+        const float inside_ambient =
+            TUNNEL_INSIDE_AMBIENT * (1.0f + (TUNNEL_AMBIENT_FACTOR - 1.0f) * g_TunnelDimming);
+        glUniform4f(g_tunnel_shape_uniform, mid_wall, TUNNEL_SPRING_HEIGHT, mid_wall, inside_ambient);
 
         // Névoa: cor do céu, de FOG_START a FOG_END m da câmera (com a câmera
         // no túnel, os pontos dentro dele ficam sem névoa; veja o shader).
