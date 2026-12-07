@@ -279,7 +279,8 @@ antes da 1ª curva, troca de faixa dentro dela; fotos de entrada, meio e saída)
 ao lado / não desvia e bate no instante previsto pela cinemática), `tunnel`
 (atravessa o 1º túnel com um trem parado na faixa -1 e troca de faixa lá dentro; confere altura
 da câmera antes/dentro/depois, transições sem salto, folga até o teto e o escurecimento) e
-`tunnel_side` (portal visto de longe, saindo da curva anterior), e os da GUI (Tarefa 6.2):
+`tunnel_side` (portal visto de longe, saindo da curva anterior), `tunnel_train_camera` (jogador na faixa 1 e dois trens parados na faixa 0 dentro do túnel:
+confere em todo quadro que a câmera nunca entra no trem nem fica a menos de 0.35 m dele), e os da GUI (Tarefa 6.2):
 `menu_pause` (menu → "Controles" → "Voltar" → "Controles" → `Esc` → "Jogar"; P pausa/continua; ESC pausa sem fechar a janela e
 "Continuar" volta; confere que o relógio do jogo só anda em PLAYING), `pause_freeze` (pausa no
 meio do voo do porco com partículas e ímã ativos: nada se mexe), `gui_buttons` ("Reiniciar",
@@ -736,7 +737,14 @@ da corrida e `Update(track, s, x, in_tunnel, dt)` a cada quadro; `Pose()` dá po
 `Matrix_Camera_View()`. Fica sobre a pista 6 m atrás (em s − 6) e 3.5 m acima (4 m e 2.2 m no
 túnel), olha para o ponto da pista em s + 4 (+ up·1) — nas curvas o view vector é a corda entre
 os dois pontos e gira sem tranco nas junções —, segue 1/3 do deslocamento lateral e suaviza com
-`1 - exp(-6·dt)` no referencial da pista. Objetos na pista usam a matriz
+`1 - exp(-6·dt)` no referencial da pista. **Desvio de obstáculos** (2026-12-07, bug: no túnel, com o jogador numa
+faixa externa e um trem na do meio, a câmera a 2.2 m e a 1/3 da lateral ficava dentro do trem): `Snap`/`Update`
+recebem as caixas dos obstáculos (`CameraObstacleSolids()` em `main.cpp`, via `ObstacleParts`) e
+`CameraLateralClearOf()` empurra o alvo lateral para a borda livre mais próxima das caixas (infladas por
+`CAMERA_SOLID_CLEARANCE` = 0.5 m) que cruzam `[câmera, jogador + CAMERA_SOLID_LOOKAHEAD (14 m)]` na altura da
+câmera (±`CAMERA_SOLID_VERTICAL_CLEARANCE` = 0.25 m: fora do túnel, a 3.5 m, o teto do trem a 3.2 m não conta);
+depois da suavização, a lateral nunca fica a menos de `CAMERA_SOLID_MIN_CLEARANCE` (0.35 m) de uma caixa no
+ponto da câmera. Testes: `Test_CameraAvoidsTrainInTunnel` e o E2E `tunnel_train_camera`. Objetos na pista usam a matriz
 `T(frame.position + right·x + up·y) · R_y(heading) · <modelo>`; `Matrix_OnGround()` encaixa a
 AABB de um OBJ com a base em y = 0. `PushMatrix()`/`PopMatrix()` implementam uma pilha de
 matrizes de modelagem para hierarquias de objetos.

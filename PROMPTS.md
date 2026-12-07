@@ -487,3 +487,13 @@ resposta da dupla à proposta, copiados em `docs/prompts/apresentacao-final.md`.
 artifact fora do repositório. Não toca em `README.md` nem em `SPEC.md`; a análise crítica do uso de IA ficou
 como lacuna para a dupla.
 
+## 2026-12-07 — Bug: câmera atravessa o trem da faixa do meio no túnel
+
+**Ferramenta:** Claude Code (Claude Opus 5.5)
+
+**Prompt:** "preciso ajustar um bug, quando estamos num tunel, e tem trem na faixa do meio, a camera atravessa o
+trem e ve por dentro dele"
+
+**Gerado:** `include/camera.h`, `src/camera.cpp` (`CameraLateralClearOf`, constantes `CAMERA_SOLID_*`, parâmetro
+`solids` em `Snap`/`Update`, acessor `Lateral()`), `src/main.cpp` (`CameraObstacleSolids()`), `src/autotest.cpp`
+(cenário `tunnel_train_camera`), `tests/logic_tests.cpp` (`Test_CameraAvoidsTrainInTunnel`), `CLAUDE.md`.

@@ -17,6 +17,49 @@ void Target(float player_x, bool in_tunnel, float* lateral, float* height, float
 
 } // namespace
 
+float CameraLateralClearOf(float lateral, float cam_y, float s_min, float s_max, float clearance,
+                           const std::vector<AABB>* solids)
+{
+    if (solids == NULL)
+        return lateral;
+    // Intervalos laterais bloqueados (abertos: encostar na borda é livre).
+    std::vector<float> lo, hi;
+    for (size_t i = 0; i < solids->size(); ++i)
+    {
+        const AABB& b = (*solids)[i];
+        if (b.max.z < s_min || b.min.z > s_max)
+            continue;
+        if (b.max.y + CAMERA_SOLID_VERTICAL_CLEARANCE <= cam_y ||
+            b.min.y - CAMERA_SOLID_VERTICAL_CLEARANCE >= cam_y)
+            continue;
+        lo.push_back(b.min.x - clearance);
+        hi.push_back(b.max.x + clearance);
+    }
+    if (lo.empty())
+        return lateral;
+
+    // Candidatas: a própria lateral e as bordas de cada intervalo; fica a
+    // livre mais próxima (caixas vizinhas com vão menor que 2*clearance se
+    // juntam num bloco só, sem oscilar entre as duas).
+    float best = lateral;
+    float best_dist = -1.0f;
+    for (size_t c = 0; c <= 2 * lo.size(); ++c)
+    {
+        const float x = (c == 0) ? lateral : ((c % 2) ? lo[(c - 1) / 2] : hi[(c - 1) / 2]);
+        bool free = true;
+        for (size_t i = 0; i < lo.size() && free; ++i)
+            if (x > lo[i] + 1e-5f && x < hi[i] - 1e-5f)
+                free = false;
+        const float d = std::fabs(x - lateral);
+        if (free && (best_dist < 0.0f || d < best_dist))
+        {
+            best = x;
+            best_dist = d;
+        }
+    }
+    return best;
+}
+
 ThirdPersonCamera::ThirdPersonCamera()
     : lateral_(0.0f), height_(CAMERA_HEIGHT), back_(CAMERA_BACK), ground_(0.0f)
 {
@@ -28,21 +71,27 @@ ThirdPersonCamera::ThirdPersonCamera()
 }
 
 void ThirdPersonCamera::Snap(const Track& track, float player_s, float player_x, bool in_tunnel,
-                             float ground_y)
+                             float ground_y, const std::vector<AABB>* solids)
 {
     Target(player_x, in_tunnel, &lateral_, &height_, &back_);
     ground_ = ground_y;
+    const float cam_s = player_s - back_;
+    lateral_ = CameraLateralClearOf(lateral_, height_ + ground_, cam_s - CAMERA_SOLID_CLEARANCE,
+                                    player_s + CAMERA_SOLID_LOOKAHEAD, CAMERA_SOLID_CLEARANCE, solids);
     ComputePose(track, player_s);
 }
 
 void ThirdPersonCamera::Update(const Track& track, float player_s, float player_x, bool in_tunnel,
-                               float dt, float ground_y)
+                               float dt, float ground_y, const std::vector<AABB>* solids)
 {
     if (dt < 0.0f)
         dt = 0.0f;
 
     float lateral, height, back;
     Target(player_x, in_tunnel, &lateral, &height, &back);
+    // Alvo fora dos obstáculos entre a câmera e um trecho à frente do jogador.
+    lateral = CameraLateralClearOf(lateral, height + ground_y, player_s - back - CAMERA_SOLID_CLEARANCE,
+                                   player_s + CAMERA_SOLID_LOOKAHEAD, CAMERA_SOLID_CLEARANCE, solids);
 
     // Suavização exponencial: fração (1 - e^(-k dt)) da distância até o alvo.
     // Para alvo constante, n passos de dt equivalem a um passo de n*dt.
@@ -51,6 +100,12 @@ void ThirdPersonCamera::Update(const Track& track, float player_s, float player_
     height_ += (height - height_) * a;
     back_ += (back - back_) * a;
     ground_ += (ground_y - ground_) * a;
+
+    // Garantia: no ponto da câmera, nunca dentro (nem rente) de um obstáculo,
+    // mesmo que a suavização ainda não tenha chegado ao alvo.
+    const float cam_s = player_s - back_;
+    lateral_ = CameraLateralClearOf(lateral_, height_ + ground_, cam_s - CAMERA_SOLID_MIN_CLEARANCE,
+                                    cam_s + CAMERA_SOLID_MIN_CLEARANCE, CAMERA_SOLID_MIN_CLEARANCE, solids);
 
     ComputePose(track, player_s);
 }

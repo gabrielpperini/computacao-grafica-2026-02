@@ -746,6 +746,79 @@ void Test_CameraTunnelLowerCloser()
     assert(y < po.y && y > CAMERA_TUNNEL_HEIGHT + 0.5f);
 }
 
+// Bug: no túnel (câmera a 2.2 m, a 1/3 da lateral do jogador) com o jogador
+// numa faixa externa e um trem na do meio, a câmera ficava DENTRO do trem.
+// Ela desvia de lado: antes de o trem chegar até ela (trecho à frente do
+// jogador) e, em todo quadro, nunca fica a menos de CAMERA_SOLID_MIN_CLEARANCE
+// da caixa no ponto dela. Fora do túnel (3.5 m, acima do teto) não desvia.
+void Test_CameraAvoidsTrainInTunnel()
+{
+    Track t = StraightTrack();
+    const float hz = 0.5f * OBSTACLE_SIZE[(int)ObstacleType::TRAIN][2];
+    const float hx = 0.5f * OBSTACLE_SIZE[(int)ObstacleType::TRAIN][0];
+    const float top = OBSTACLE_SIZE[(int)ObstacleType::TRAIN][1];
+    const float px = LANE_WIDTH; // jogador na faixa 1
+
+    // Sem obstáculo: o de sempre (1/3 da lateral).
+    std::vector<AABB> none;
+    ThirdPersonCamera c0;
+    c0.Snap(t, 50.0f, px, true, 0.0f, &none);
+    assert(nearf(c0.Lateral(), px * CAMERA_LATERAL_FACTOR));
+
+    // Trem parado na faixa do meio ao lado da câmera: Snap já fica fora dele.
+    std::vector<AABB> train(1, MakeAABB(glm::vec3(0.0f, 0.5f * top, 50.0f), glm::vec3(hx, 0.5f * top, hz)));
+    ThirdPersonCamera c1;
+    c1.Snap(t, 50.0f, px, true, 0.0f, &train);
+    assert(c1.Lateral() >= hx + CAMERA_SOLID_CLEARANCE - 1e-4f);
+
+    // Fora do túnel a câmera passa por cima do teto: não desvia.
+    ThirdPersonCamera c2;
+    c2.Snap(t, 50.0f, px, false, 0.0f, &train);
+    assert(nearf(c2.Lateral(), px * CAMERA_LATERAL_FACTOR));
+
+    // Correndo no túnel (parado e vindo de frente): em nenhum quadro a câmera
+    // fica a menos da folga mínima da caixa, e o salto lateral por quadro é
+    // pequeno (desvia antes, suavizado, sem "pular").
+    for (int moving = 0; moving < 2; ++moving)
+    {
+        const float speed = 30.0f, vtrain = moving ? -MOVING_TRAIN_SPEED : 0.0f, dt = 1.0f / 60.0f;
+        float ps = 10.0f, ts = 120.0f;
+        ThirdPersonCamera c;
+        std::vector<AABB> box(1);
+        box[0] = MakeAABB(glm::vec3(0.0f, 0.5f * top, ts), glm::vec3(hx, 0.5f * top, hz));
+        c.Snap(t, ps, px, true, 0.0f, &box);
+        float prev = c.Lateral(), max_step = 0.0f;
+        bool beside = false;
+        for (int i = 0; i < 600; ++i)
+        {
+            ps += speed * dt;
+            ts += vtrain * dt;
+            box[0] = MakeAABB(glm::vec3(0.0f, 0.5f * top, ts), glm::vec3(hx, 0.5f * top, hz));
+            c.Update(t, ps, px, true, dt, 0.0f, &box);
+            const float cs = ps - c.Back();
+            if (cs > box[0].min.z - 0.3f && cs < box[0].max.z + 0.3f)
+            {
+                beside = true;
+                assert(c.Lateral() >= hx + CAMERA_SOLID_MIN_CLEARANCE - 1e-4f);
+            }
+            max_step = std::max(max_step, std::fabs(c.Lateral() - prev));
+            prev = c.Lateral();
+        }
+        assert(beside);
+        assert(max_step < 0.12f);
+        // Depois do trem volta ao normal.
+        assert(std::fabs(c.Lateral() - px * CAMERA_LATERAL_FACTOR) < 0.01f);
+    }
+
+    // Duas caixas com vão menor que 2 * folga viram um bloco só (sem oscilar):
+    // a câmera vai para a borda livre mais próxima.
+    std::vector<AABB> two;
+    two.push_back(MakeAABB(glm::vec3(0.0f, 1.6f, 50.0f), glm::vec3(hx, 1.6f, hz)));
+    two.push_back(MakeAABB(glm::vec3(LANE_WIDTH, 1.6f, 50.0f), glm::vec3(hx, 1.6f, hz)));
+    const float l = CameraLateralClearOf(0.8f, 2.2f, 40.0f, 60.0f, 0.5f, &two);
+    assert(nearf(l, -hx - 0.5f));
+}
+
 // Na curva a câmera acompanha a pista: fica sobre a própria pista CAMERA_BACK
 // atrás do jogador e olha para o ponto da pista CAMERA_LOOK_AHEAD à frente
 // (e não para a tangente), de modo que o enquadramento "entra" na curva.
@@ -5279,6 +5352,7 @@ int main()
     Test_CameraConverges();
     Test_CameraDtIndependent();
     Test_CameraTunnelLowerCloser();
+    Test_CameraAvoidsTrainInTunnel();
     Test_CameraFollowsCurve();
     Test_SceneryFitsCapacity();
     Test_RailsAboveGroundAndInsideBed();

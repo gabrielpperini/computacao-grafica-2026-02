@@ -2,10 +2,12 @@
 #define _CAMERA_H
 
 #include <functional>
+#include <vector>
 
 #include <glm/vec3.hpp>
 #include <glm/vec4.hpp>
 
+#include "collisions.h"
 #include "track.h"
 
 // Câmeras do Rail Rush. Sem OpenGL: devolvem só a pose (posição, view vector e
@@ -26,6 +28,26 @@ const float CAMERA_LOOK_AHEAD      = 4.0f;  // olha para o ponto da pista 4 m à
 const float CAMERA_LOOK_HEIGHT     = 1.0f;  // ... + up*1
 const float CAMERA_LATERAL_FACTOR  = 1.0f / 3.0f; // fração do deslocamento lateral seguida
 const float CAMERA_SMOOTHING_RATE  = 6.0f;  // 1/s, em (1 - exp(-rate*dt))
+
+// Desvio dos obstáculos altos (trens, rampas). No túnel a câmera fica a 2.2 m,
+// abaixo do teto dos trens (3.2 m), e a 1/3 da lateral do jogador: com ele numa
+// faixa externa e um trem na do meio, ela ficaria DENTRO do trem. O alvo
+// lateral é então empurrado para fora das caixas (infladas por
+// CAMERA_SOLID_CLEARANCE) que cruzam o trecho [câmera, jogador + LOOKAHEAD]
+// na altura da câmera; como a suavização leva um tempo, o trecho à frente
+// faz ela desviar ANTES de o trem chegar até ela. Por segurança, a lateral
+// já suavizada nunca fica a menos de CAMERA_SOLID_MIN_CLEARANCE de uma caixa
+// no ponto da câmera (cobre o plano near, a 0.3 m).
+const float CAMERA_SOLID_CLEARANCE          = 0.5f;  // m, folga lateral do alvo
+const float CAMERA_SOLID_MIN_CLEARANCE      = 0.35f; // m, folga mínima garantida
+const float CAMERA_SOLID_VERTICAL_CLEARANCE = 0.25f; // m: fora do túnel (3.5 m) o teto do trem (3.2 m) não conta
+const float CAMERA_SOLID_LOOKAHEAD          = 14.0f; // m à frente do jogador
+
+// Lateral mais próxima de "lateral" que fica fora de todas as caixas de solids
+// (coordenadas de pista) que cruzam [s_min, s_max] em z e a altura cam_y,
+// infladas por clearance em x. Sem caixa no caminho devolve "lateral".
+float CameraLateralClearOf(float lateral, float cam_y, float s_min, float s_max, float clearance,
+                           const std::vector<AABB>* solids);
 
 // Câmera look-at em 3ª pessoa, atrás e acima do jogador.
 //
@@ -53,12 +75,17 @@ public:
 
     // Coloca a câmera direto no alvo, sem suavização (início/reinício da corrida).
     // ground_y: altura do chão sob o jogador (Game::GroundHeight()).
+    // solids: caixas sólidas dos obstáculos (coordenadas de pista) de que a
+    // câmera desvia de lado (veja CAMERA_SOLID_*); NULL = nenhuma.
     void Snap(const Track& track, float player_s, float player_x, bool in_tunnel,
-              float ground_y = 0.0f);
+              float ground_y = 0.0f, const std::vector<AABB>* solids = NULL);
 
     // Aproxima a câmera do alvo de forma suave, proporcional a dt.
     void Update(const Track& track, float player_s, float player_x, bool in_tunnel, float dt,
-                float ground_y = 0.0f);
+                float ground_y = 0.0f, const std::vector<AABB>* solids = NULL);
+
+    // Deslocamento lateral atual (suavizado), no referencial da pista.
+    float Lateral() const { return lateral_; }
 
     CameraPose Pose() const;
 

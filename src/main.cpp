@@ -390,6 +390,9 @@ AABB BuildingCollisionBox(const BuildingInstance& b);
 std::vector<AABB> g_FreeCameraSolids;
 std::vector<BuildingInstance> g_FreeCameraBuildings; // memória de trabalho
 void CollectFreeCameraSolids(std::vector<AABB>* out);
+// Caixas sólidas dos obstáculos (coordenadas de pista) de que a câmera em 3ª
+// pessoa desvia de lado (trem na faixa do meio dentro do túnel, camera.h).
+const std::vector<AABB>* CameraObstacleSolids();
 bool FreeCameraBlockedAt(const glm::vec3& world);
 void DrawBrickBuilding(const Track& track, const BuildingInstance& b); // b.brick_floors > 0
 // Tom do acabamento de concreto dos prédios de tijolo (embasamento, peitoris, cornija).
@@ -843,7 +846,8 @@ int main(int argc, char* argv[])
         Autotest_Start();
 
     g_Camera.Snap(g_Game.track, g_Game.player.s, g_Game.player.x,
-                  g_Game.track.IsTunnelAt(g_Game.player.s), g_Game.CameraTargetHeight());
+                  g_Game.track.IsTunnelAt(g_Game.player.s), g_Game.CameraTargetHeight(),
+                  CameraObstacleSolids());
     g_TunnelDimming = g_Game.track.IsTunnelAt(g_Game.player.s - g_Camera.Back()) ? 1.0f : 0.0f;
 
     // Habilitamos o Z-buffer. Veja slides 104-116 do documento Aula_09_Projecoes.pdf.
@@ -932,7 +936,7 @@ int main(int argc, char* argv[])
             // Na pausa a câmera também fica parada (nem termina a suavização).
             if (!paused)
                 g_Camera.Update(g_Game.track, player.s, player.x, g_Game.track.IsTunnelAt(player.s), dt,
-                                g_Game.CameraTargetHeight());
+                                g_Game.CameraTargetHeight(), CameraObstacleSolids());
             camera_in_tunnel = g_Game.track.IsTunnelAt(player.s - g_Camera.Back());
         }
         // Sol e céu escurecem (rampa de TUNNEL_DIM_TIME s) enquanto a própria
@@ -1740,6 +1744,20 @@ AABB BuildingCollisionBox(const BuildingInstance& b)
     return box;
 }
 
+const std::vector<AABB>* CameraObstacleSolids()
+{
+    static std::vector<AABB> solids;
+    solids.clear();
+    for (size_t i = 0; i < g_Game.obstacles.size(); ++i)
+    {
+        AABB parts[3];
+        const int n = ObstacleParts(g_Game.obstacles[i], parts);
+        for (int k = 0; k < n; ++k)
+            solids.push_back(parts[k]);
+    }
+    return &solids;
+}
+
 void CollectFreeCameraSolids(std::vector<AABB>* out)
 {
     out->clear();
@@ -2156,7 +2174,8 @@ void RestartRun()
     g_JumpAnim = JumpAnim();
     g_LaneAnim = LaneAnim();
     g_Camera.Snap(g_Game.track, g_Game.player.s, g_Game.player.x,
-                  g_Game.track.IsTunnelAt(g_Game.player.s), g_Game.CameraTargetHeight());
+                  g_Game.track.IsTunnelAt(g_Game.player.s), g_Game.CameraTargetHeight(),
+                  CameraObstacleSolids());
     g_TunnelDimming = g_Game.track.IsTunnelAt(g_Game.player.s - g_Camera.Back()) ? 1.0f : 0.0f;
 }
 
@@ -2186,7 +2205,8 @@ void LeaveFreeCamera(GLFWwindow* window)
 {
     g_Game.mode = GameMode::PLAYING;
     g_Camera.Snap(g_Game.track, g_Game.player.s, g_Game.player.x,
-                  g_Game.track.IsTunnelAt(g_Game.player.s), g_Game.CameraTargetHeight());
+                  g_Game.track.IsTunnelAt(g_Game.player.s), g_Game.CameraTargetHeight(),
+                  CameraObstacleSolids());
     if (!Autotest_Active())
     {
         // Desfaz exatamente o que EnterFreeCamera() fez (movimento bruto e captura).

@@ -903,6 +903,67 @@ static bool Check_tunnel(std::string* why)
     return true;
 }
 
+// tunnel_train_camera (bug): no túnel a câmera (2.2 m, a 1/3 da lateral do
+// jogador) entrava no trem da faixa do meio quando o jogador estava numa
+// faixa externa. Sem spawn, jogador na faixa 1 e dois trens parados na faixa 0
+// dentro do túnel. O hook confere, em todo quadro, que a câmera nunca fica
+// dentro de um trem (nem a menos de CAMERA_SOLID_MIN_CLEARANCE da lateral
+// dele) no ponto dela; fotos ao lado de cada trem.
+static float g_TtcMinGap     = 1e9f;  // menor folga lateral câmera-trem (no s da câmera)
+static int   g_TtcBesideCount = 0;    // quadros com a câmera ao lado de um trem
+
+static void SetupTunnelTrainCamera()
+{
+    SetupNoSpawn();
+    TrackSegment t = FindFirstSegment(&g_Game.track, true);
+    g_TunnelS0 = t.s_start;
+    g_TunnelS1 = t.s_start + t.length;
+    g_Game.player.s = g_TunnelS0 - TUNNEL_LEAD;
+    g_Game.player.lane = 1;
+    g_Game.player.x = LANE_WIDTH;
+    g_Game.obstacles.push_back(g_Game.MakeObstacle(ObstacleType::TRAIN, 0, g_TunnelS0 + 12.0f));
+    g_Game.obstacles.push_back(g_Game.MakeObstacle(ObstacleType::TRAIN, 0, g_TunnelS1 - 12.0f));
+}
+
+static void Hook_TunnelTrainCamera()
+{
+    const Track& track = g_Game.track;
+    const CameraPose pose = g_Camera.Pose();
+    const float cam_s = g_Game.player.s - g_Camera.Back();
+    const TrackFrame f = track.FrameAt(cam_s);
+    const glm::vec4 d = pose.position - f.position;
+    const float lateral = d.x * f.right.x + d.z * f.right.z;
+    for (size_t i = 0; i < g_Game.obstacles.size(); ++i)
+    {
+        const AABB& b = g_Game.obstacles[i].box;
+        if (cam_s < b.min.z || cam_s > b.max.z || d.y > b.max.y)
+            continue;
+        ++g_TtcBesideCount;
+        const float gap = std::max(b.min.x - lateral, lateral - b.max.x); // < 0 = dentro
+        g_TtcMinGap = std::min(g_TtcMinGap, gap);
+    }
+}
+
+static bool Check_tunnel_train_camera(std::string* why)
+{
+    char buf[200];
+    if (g_Game.mode != GameMode::PLAYING || g_Game.player.s < g_TunnelS1)
+    {
+        snprintf(buf, sizeof(buf), "nao atravessou o tunel: modo %d, s = %.1f (fim %.1f)",
+                 (int)g_Game.mode, g_Game.player.s, g_TunnelS1);
+        *why = buf;
+        return false;
+    }
+    if (g_TtcBesideCount == 0 || g_TtcMinGap < CAMERA_SOLID_MIN_CLEARANCE - 1e-3f)
+    {
+        snprintf(buf, sizeof(buf), "camera dentro/rente ao trem: folga minima %.2f m (min %.2f), %d quadros ao lado",
+                 g_TtcMinGap, CAMERA_SOLID_MIN_CLEARANCE, g_TtcBesideCount);
+        *why = buf;
+        return false;
+    }
+    return true;
+}
+
 // moving_train / moving_train_hit: sem spawn, um trem móvel (MOVING_TRAIN_SPEED)
 // na faixa do jogador, vindo na direção dele pela reta da largada. No
 // primeiro o jogador desvia de faixa (seta direita) com folga e o trem passa;
@@ -3514,6 +3575,22 @@ static std::vector<AutotestScenario> BuildScenarios()
         const float t_after = TimeToRun(TUNNEL_LEAD + L + 30.0f);
         s.steps.push_back(AutotestStep{t_after, 0, 0, "after"});
         s.duration = t_after + 0.3f;
+        scenarios.push_back(s);
+    }
+
+    // tunnel_train_camera: trem na faixa do meio no túnel, jogador na faixa 1.
+    {
+        Track probe = g_Game.track;
+        const TrackSegment t = FindFirstSegment(&probe, true);
+        const float L = t.length;
+        AutotestScenario s;
+        s.name        = "tunnel_train_camera";
+        s.final_check = Check_tunnel_train_camera;
+        s.setup       = SetupTunnelTrainCamera;
+        s.frame_hook  = Hook_TunnelTrainCamera;
+        s.steps.push_back(AutotestStep{TimeToRun(TUNNEL_LEAD + 14.0f), 0, 0, "beside_first"});
+        s.steps.push_back(AutotestStep{TimeToRun(TUNNEL_LEAD + L - 10.0f), 0, 0, "beside_second"});
+        s.duration = TimeToRun(TUNNEL_LEAD + L + 6.0f);
         scenarios.push_back(s);
     }
 
