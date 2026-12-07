@@ -20,10 +20,21 @@
 // caberem na caixa e a bola da cambalhota passar sob a barreira alta. É o
 // maior valor (2 casas) em que o guri cumpre as duas coisas.
 const float PLAYER_DRAW_HEIGHT = 1.26f; // m
-// Centro do desenho em z (unidades do modelo): o modelo é deslocado de
-// -PLAYER_DRAW_CENTER_Z (e x fica em 0, o modelo é simétrico) para o tronco do
-// guri, que corre inclinado para a frente, ficar centrado na caixa.
-const float PLAYER_DRAW_CENTER_Z = 0.16f;
+// Centro do desenho em z (unidades do modelo), por personagem: o modelo é
+// deslocado de -PlayerDrawCenterZ(personagem) em z (x fica em 0, o modelo é
+// simétrico). Guri: o tronco, que corre inclinado para a frente, fica
+// centrado na caixa. Guria: a frente da cabeça (aba do boné) fica dentro da
+// caixa (|z| <= PLAYER_HALF_DEPTH correndo e desviando); a sobra fica toda
+// atrás (o coque passa da caixa: limitação aceita pela dupla).
+const float PLAYER_DRAW_CENTER_Z       = 0.16f; // guri (Protagonist_B)
+const float PLAYER_DRAW_CENTER_Z_GURIA = 0.34f; // guria (Protagonist_A)
+
+// Índices dos personagens (os mesmos de g_Characters em main.cpp).
+const int PLAYER_CHARACTER_GURI  = 0; // Protagonist_B, padrão
+const int PLAYER_CHARACTER_GURIA = 1; // Protagonist_A
+
+// Centro do desenho em z do personagem (unidades do modelo).
+float PlayerDrawCenterZ(int character);
 
 // Game over: a queda (Death_A 0..DEATH_CLIP_END s) dura DEATH_DURATION s; nos
 // primeiros DEATH_BLEND_TIME s sai da pose em que estava.
@@ -97,7 +108,7 @@ struct PlayerPoseInput {
 // +Z) em torno de spin_center, que está no mesmo espaço dos vértices posados
 // já somados ao lift. Vértice desenhado = Rx(spin) em torno de spin_center de
 // (S·v + (0, lift, 0)), com os pés de repouso em y = 0 = chão; depois o centro
-// do desenho vai para a origem (z - PLAYER_DRAW_CENTER_Z) e a escala é
+// do desenho vai para a origem (z - PlayerDrawCenterZ(personagem)) e a escala é
 // PlayerModelScale.
 struct PlayerPoseOutput {
     Pose pose;

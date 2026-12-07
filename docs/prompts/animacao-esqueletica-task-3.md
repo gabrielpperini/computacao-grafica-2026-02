@@ -61,3 +61,9 @@ The user decided: draw the characters smaller, keep the collision box about toda
 6. Your two choices (blending across jump-clip seams; dropping the dodge's sideways hip motion) are accepted.
 
 Then finish per the brief: all logic_tests OK, make -f Makefile.macOS clean, commit (IA: prefix, docs/prompts copy, PROMPTS.md entry mentioning the user decision), append to your report file, and reply with the short status contract.
+
+---
+
+### Correção do coordenador (depois do segundo relatório)
+
+Controller ruling on your first concern: a head entering an obstacle before death is a visible collision bug, so the guria's front must fit. Make the draw center in z per character: keep PLAYER_DRAW_CENTER_Z for the guri; for the guria compute/define her own center so her FRONT (+z) extent, running and dodging, is <= PLAYER_HALF_DEPTH (all overhang goes behind — the user accepted the bun overhanging behind). Expose it so Task 4 can use it per character (e.g. a function `float PlayerDrawCenterZ(int character)` or a field computed from the mesh — your call, keep it simple, and document the interface in player_pose.h). Restore the guria's fit test to assert |x| and front; print her back overhang. Her roll ball (0.587) stays asserted only for the guri — documented limitation. Re-run the covering tests (full logic_tests), commit (IA: prefix), append a fix report to your report file, and reply with the short status contract.

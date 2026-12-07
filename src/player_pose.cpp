@@ -143,6 +143,11 @@ bool LoadPlayerClips(const std::string& data_dir, const Skeleton& s, PlayerClips
     return true;
 }
 
+float PlayerDrawCenterZ(int character)
+{
+    return character == PLAYER_CHARACTER_GURIA ? PLAYER_DRAW_CENTER_Z_GURIA : PLAYER_DRAW_CENTER_Z;
+}
+
 float PlayerModelScale(const SkinnedMeshData& m)
 {
     return PLAYER_DRAW_HEIGHT / (m.bbox_max.y - m.bbox_min.y);

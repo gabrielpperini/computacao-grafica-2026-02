@@ -5148,7 +5148,7 @@ static const TestCharacter& LoadTestCharacter(int index)
         assert(ok);
         c[index].k = PlayerModelScale(c[index].mesh);
         c[index].cx = 0.0f;
-        c[index].cz = PLAYER_DRAW_CENTER_Z;
+        c[index].cz = PlayerDrawCenterZ(index == 0 ? PLAYER_CHARACTER_GURI : PLAYER_CHARACTER_GURIA);
         loaded[index] = true;
     }
     return c[index];
@@ -5273,9 +5273,9 @@ void Test_PlayerPoseContinuous()
 
 // Guri (B): tronco, cabeça com boné e mochila dentro da caixa em x e z (a
 // altura do desenho e o centro foram escolhidos por ele). Guria (A), mesma
-// altura e mesma caixa: só |x| é conferido; a cabeça dela vai mais longe que a
-// do guri para a frente e o coque para trás, e as duas sobras são impressas
-// (limitação aceita: a colisão é a mesma para os dois personagens).
+// altura e mesma caixa, centro próprio: |x| e a frente (+z) dentro da caixa
+// (a cabeça não entra no obstáculo antes da morte); o coque passa da caixa
+// atrás (limitação aceita pela dupla) e a sobra é impressa.
 void Test_PlayerFitsCollisionBox()
 {
     for (int ci = 0; ci < 2; ++ci) {
@@ -5310,8 +5310,8 @@ void Test_PlayerFitsCollisionBox()
             assert(max_z <= PLAYER_HALF_DEPTH + 0.03f);
             assert(-min_z <= PLAYER_HALF_DEPTH + 0.03f);
         } else {
-            printf("  guria: passa %.3f m da caixa na frente e %.3f m atras (coque)\n",
-                   std::max(0.0f, max_z - PLAYER_HALF_DEPTH), std::max(0.0f, -min_z - PLAYER_HALF_DEPTH));
+            assert(max_z <= PLAYER_HALF_DEPTH);
+            printf("  guria: o coque passa %.3f m da caixa atras\n", std::max(0.0f, -min_z - PLAYER_HALF_DEPTH));
         }
     }
 }
