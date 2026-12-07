@@ -388,3 +388,22 @@ esqueleto reordenado com o pai antes do filho; `LoadClips`: clipes por nome, lig
 assets `data/kaykit/protagonists/` (Protagonist_A/B.glb, textura, License.txt, sem modificação),
 registro em `CMakeLists.txt` (`SOURCES`, `logic_tests` e `-I`), `Makefile.macOS` e `data/FONTES.txt`; testes
 `Test_LoadProtagonistB`, `Test_LoadProtagonistA` e `Test_LoadPlayerClips` em `tests/logic_tests.cpp`.
+
+---
+
+## 2026-12-07 — Animação esquelética, Tarefa 3: pose do jogador (sem GL)
+
+**Ferramenta:** Claude Code (Claude Opus 5.5), subagente por tarefa
+
+**Prompt:** brief da Tarefa 3 do plano `animacao-esqueletica` (pose do jogador por esqueleto: corrida, pulo,
+pouso, desvio, cambalhota e morte), mais a decisão da dupla depois do primeiro relatório (a cabeça com o boné
+não cabia na caixa de colisão nem na bola da cambalhota com 1.8 m de altura: **desenhar os personagens menores,
+`PLAYER_DRAW_HEIGHT`, e manter a caixa perto do tamanho de hoje**), copiados em
+`docs/prompts/animacao-esqueletica-task-3.md`.
+
+**Gerado:** `include/player_pose.h` e `src/player_pose.cpp` (`PlayerClips`, `LoadPlayerClips`,
+`ComputePlayerPose`, `PlayerModelScale`, constantes de pulo/pouso/morte/cambalhota, `PLAYER_DRAW_HEIGHT` = 1.26 m
+e `PLAYER_DRAW_CENTER_Z`), registrados em `CMakeLists.txt` (`SOURCES` e `logic_tests`) e `Makefile.macOS`;
+`include/game_config.h` (`PLAYER_HALF_WIDTH` 0.42 e `PLAYER_HALF_DEPTH` 0.45, medidos no guri); testes
+`Test_PlayerPoseContinuous`, `Test_PlayerFitsCollisionBox`, `Test_RollBallRadius` e `Test_FeetNotBelowGround`
+e a faixa de `Test_PlayerBoxMatchesModel` atualizada em `tests/logic_tests.cpp`.

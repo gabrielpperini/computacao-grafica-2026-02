@@ -23,6 +23,7 @@
 #include "game_config.h"
 #include "gltf_character.h"
 #include "particles.h"
+#include "player_pose.h"
 #include "scenery.h"
 #include "skeleton.h"
 #include "track.h"
@@ -2008,13 +2009,14 @@ void Test_PlayerBoxRollHeight()
     assert(nearf(b.max.y, PLAYER_ROLL_HEIGHT));
 }
 
-// A caixa do jogador acompanha o modelo (Tarefa 7.1a): o personagem tem ~1.07 m
-// de largura com os braços (tronco 0.53 m) e ~0.53 m de profundidade (cabeça)
-// depois da escala para PLAYER_HEIGHT; a caixa não pode morder além disso, ou
-// o jogador morre antes de o modelo encostar no trem.
+// A caixa do jogador acompanha o modelo (Tarefa 7.1a; animação esquelética:
+// tronco, cabeça com boné e mochila do guri desenhado com PLAYER_DRAW_HEIGHT,
+// medidos em Test_PlayerFitsCollisionBox); a caixa não pode morder além
+// disso, ou o jogador morre antes de o modelo encostar no trem. A dupla fixou
+// o limite de 0.45 m para a meia-profundidade.
 void Test_PlayerBoxMatchesModel()
 {
-    assert(PLAYER_HALF_DEPTH >= 0.26f && PLAYER_HALF_DEPTH <= 0.30f);
+    assert(PLAYER_HALF_DEPTH >= 0.26f && PLAYER_HALF_DEPTH <= 0.45f);
     assert(PLAYER_HALF_WIDTH >= 0.26f && PLAYER_HALF_WIDTH <= 0.54f);
 
     // Trem parado de frente: a morte acontece quando o NARIZ da caixa chega à
@@ -5122,6 +5124,264 @@ void Test_LoadPlayerClips()
     assert(!LoadClips(DataPath("data/kaykit/character-animations/Rig_Medium_MovementBasic.glb"), m.skeleton, bad, &r2, &e2) && !e2.empty());
 }
 
+// ----------------------------------------------- Pose do jogador (player_pose)
+
+// Personagem carregado com os seus clipes (guri = Protagonist_B, guria = A).
+struct TestCharacter {
+    SkinnedMeshData mesh;
+    PlayerClips clips;
+    float k;      // m por unidade do modelo
+    float cx, cz; // centro do desenho em x e z (unidades do modelo)
+};
+
+static const TestCharacter& LoadTestCharacter(int index)
+{
+    static TestCharacter c[2];
+    static bool loaded[2] = {false, false};
+    if (!loaded[index]) {
+        const char* file = index == 0 ? "data/kaykit/protagonists/Protagonist_B.glb"
+                                      : "data/kaykit/protagonists/Protagonist_A.glb";
+        std::string err;
+        bool ok = LoadSkinnedCharacter(DataPath(file), &c[index].mesh, &err);
+        if (ok) ok = LoadPlayerClips(DataPath("data"), c[index].mesh.skeleton, &c[index].clips, &err);
+        if (!ok) fprintf(stderr, "LoadTestCharacter: %s\n", err.c_str());
+        assert(ok);
+        c[index].k = PlayerModelScale(c[index].mesh);
+        c[index].cx = 0.0f;
+        c[index].cz = PLAYER_DRAW_CENTER_Z;
+        loaded[index] = true;
+    }
+    return c[index];
+}
+
+// Junta de maior peso de cada vértice.
+static int DominantJoint(const SkinnedMeshData& m, size_t v)
+{
+    int best = 0;
+    for (int i = 1; i < 4; ++i)
+        if (m.weights[4 * v + i] > m.weights[4 * v + best]) best = i;
+    return m.joints[4 * v + best];
+}
+
+// Vértices posados em metros, como no desenho: skinning (a mesma soma ponderada
+// do shader), lift, giro da cambalhota em torno de spin_center, centro do
+// desenho em x/z na origem, escala k. y = 0 é o chão.
+static void PoseVerticesMeters(const TestCharacter& c, const PlayerPoseOutput& o, std::vector<glm::vec3>* out)
+{
+    const SkinnedMeshData& m = c.mesh;
+    std::vector<glm::mat4> global, skin;
+    GlobalMatrices(m.skeleton, o.pose, &global);
+    SkinMatrices(m.skeleton, global, &skin);
+    const float cs = std::cos(o.spin), sn = std::sin(o.spin);
+    const size_t n = m.positions.size() / 3;
+    out->resize(n);
+    for (size_t v = 0; v < n; ++v) {
+        const glm::vec4 p(m.positions[3 * v], m.positions[3 * v + 1], m.positions[3 * v + 2], 1.0f);
+        glm::vec4 q(0.0f);
+        for (int i = 0; i < 4; ++i)
+            q += m.weights[4 * v + i] * (skin[m.joints[4 * v + i]] * p);
+        glm::vec3 r(q.x, q.y + o.lift, q.z);
+        // Rx(spin) em torno de spin_center: +Y vai para +Z com spin > 0.
+        const float y = r.y - o.spin_center.y, z = r.z - o.spin_center.z;
+        r.y = o.spin_center.y + cs * y - sn * z;
+        r.z = o.spin_center.z + sn * y + cs * z;
+        (*out)[v] = glm::vec3((r.x - c.cx) * c.k, r.y * c.k, (r.z - c.cz) * c.k);
+    }
+}
+
+static PlayerPoseInput RunInput(float phase)
+{
+    PlayerPoseInput in;
+    in.grounded = true;
+    in.run_phase = phase;
+    in.lean = 0.0f;
+    in.roll_phase = -1.0f;
+    in.dead = false;
+    in.death_time = 0.0f;
+    return in;
+}
+
+void Test_PlayerPoseContinuous()
+{
+    const float dt = 1.0f / 60.0f;
+    for (int ci = 0; ci < 2; ++ci) {
+        const TestCharacter& c = LoadTestCharacter(ci);
+        PlayerPoseInput in = RunInput(0.0f);
+        float vy = 0.0f, y = 0.0f;
+        int jumps = 0;
+        float landed_at = -1.0f, roll_t = -1.0f;
+        bool rolled = false;
+        std::vector<glm::vec3> prev, cur;
+        std::vector<float> step_len; // maior deslocamento de vértice em cada passo
+        PlayerPoseOutput o;
+        const int steps = 60 * 4;
+        for (int k = 0; k < steps; ++k) {
+            const float t = k * dt;
+            // 1 s correndo; pula; lean vai a -1 no meio do voo; pousa; rola;
+            // pula de novo e morre no ar (na descida).
+            if (t >= 1.0f && jumps == 0) { vy = JUMP_VELOCITY; jumps = 1; }
+            if (rolled && roll_t < 0.0f && jumps == 1) { vy = JUMP_VELOCITY; jumps = 2; }
+            const bool was_air = y > 0.0f || vy > 0.0f;
+            if (was_air) {
+                vy -= GRAVITY * dt;
+                y += vy * dt;
+                if (y <= 0.0f) { y = 0.0f; vy = 0.0f; if (jumps == 1) landed_at = t; }
+            }
+            in.grounded = y <= 0.0f && vy <= 0.0f;
+            if (!in.grounded && vy < 0.0f) in.lean = std::max(-1.0f, in.lean - LANE_LEAN_RATE * dt);
+            else if (in.grounded) in.lean = std::min(0.0f, in.lean + LANE_LEAN_RATE * dt);
+            in.jump.Step(in.grounded, vy, dt, JUMP_VELOCITY, JUMP_LAND_TIME);
+            if (landed_at >= 0.0f && !rolled && t >= landed_at + JUMP_LAND_TIME + 0.1f) { roll_t = 0.0f; rolled = true; }
+            in.roll_phase = -1.0f;
+            if (roll_t >= 0.0f) {
+                in.roll_phase = roll_t / ROLL_DURATION;
+                roll_t += dt;
+                if (roll_t >= ROLL_DURATION) roll_t = -1.0f;
+            }
+            if (jumps == 2 && vy < 0.0f) in.dead = true;
+            if (in.dead) in.death_time += dt;
+            else in.run_phase += PLAYER_START_SPEED * dt * 0.75f;
+            ComputePlayerPose(c.mesh, c.clips, in, &o);
+            PoseVerticesMeters(c, o, &cur);
+            if (!prev.empty()) {
+                float d_max = 0.0f;
+                for (size_t v = 0; v < cur.size(); ++v) {
+                    const glm::vec3 d = cur[v] - prev[v];
+                    d_max = std::max(d_max, std::sqrt(glm::dot(d, d)));
+                }
+                step_len.push_back(d_max);
+            }
+            prev.swap(cur);
+        }
+        assert(jumps == 2 && rolled && in.dead && in.death_time > DEATH_DURATION);
+        // Detecção de salto: movimento rápido e suave passa (os vizinhos também
+        // são grandes); um passo muito maior que os dois vizinhos é um salto.
+        float worst = 0.0f, worst_ratio = 0.0f;
+        for (size_t i = 0; i < step_len.size(); ++i) {
+            const float before = i > 0 ? step_len[i - 1] : 0.0f;
+            const float after = i + 1 < step_len.size() ? step_len[i + 1] : 0.0f;
+            const float limit = 2.5f * std::max(before, after) + 0.02f;
+            worst = std::max(worst, step_len[i]);
+            worst_ratio = std::max(worst_ratio, step_len[i] / limit);
+            if (step_len[i] > limit)
+                fprintf(stderr, "salto no passo %d: %.3f m (vizinhos %.3f, %.3f)\n", (int)i + 1, step_len[i], before, after);
+            assert(step_len[i] <= limit);
+        }
+        printf("Test_PlayerPoseContinuous[%d]: maior passo %.3f m, maior passo/limite %.2f\n", ci, worst, worst_ratio);
+    }
+}
+
+// Guri (B): tronco, cabeça com boné e mochila dentro da caixa em x e z (a
+// altura do desenho e o centro foram escolhidos por ele). Guria (A), mesma
+// altura e mesma caixa: só |x| é conferido; a cabeça dela vai mais longe que a
+// do guri para a frente e o coque para trás, e as duas sobras são impressas
+// (limitação aceita: a colisão é a mesma para os dois personagens).
+void Test_PlayerFitsCollisionBox()
+{
+    for (int ci = 0; ci < 2; ++ci) {
+        const TestCharacter& c = LoadTestCharacter(ci);
+        const Skeleton& s = c.mesh.skeleton;
+        const int trunk[4] = {s.Find("hips"), s.Find("spine"), s.Find("chest"), s.Find("head")};
+        std::vector<char> is_trunk(c.mesh.positions.size() / 3, 0);
+        for (size_t v = 0; v < is_trunk.size(); ++v) {
+            const int j = DominantJoint(c.mesh, v);
+            is_trunk[v] = j == trunk[0] || j == trunk[1] || j == trunk[2] || j == trunk[3];
+        }
+        std::vector<glm::vec3> p;
+        PlayerPoseOutput o;
+        float max_x = 0.0f, min_z = 1e9f, max_z = -1e9f;
+        for (int pass = 0; pass < 3; ++pass)
+            for (int i = 0; i < 64; ++i) {
+                PlayerPoseInput in = RunInput(6.2831853f * i / 64.0f);
+                in.lean = pass == 0 ? 0.0f : (pass == 1 ? -1.0f : 1.0f);
+                ComputePlayerPose(c.mesh, c.clips, in, &o);
+                PoseVerticesMeters(c, o, &p);
+                for (size_t v = 0; v < p.size(); ++v)
+                    if (is_trunk[v]) {
+                        max_x = std::max(max_x, std::fabs(p[v].x));
+                        min_z = std::min(min_z, p[v].z);
+                        max_z = std::max(max_z, p[v].z);
+                    }
+            }
+        printf("Test_PlayerFitsCollisionBox[%d]: |x| max %.3f m, z de %.3f a %.3f m (centro do tronco %.3f m)\n",
+               ci, max_x, min_z, max_z, 0.5f * (min_z + max_z));
+        assert(max_x <= PLAYER_HALF_WIDTH + 0.03f);
+        if (ci == 0) {
+            assert(max_z <= PLAYER_HALF_DEPTH + 0.03f);
+            assert(-min_z <= PLAYER_HALF_DEPTH + 0.03f);
+        } else {
+            printf("  guria: passa %.3f m da caixa na frente e %.3f m atras (coque)\n",
+                   std::max(0.0f, max_z - PLAYER_HALF_DEPTH), std::max(0.0f, -min_z - PLAYER_HALF_DEPTH));
+        }
+    }
+}
+
+void Test_RollBallRadius()
+{
+    for (int ci = 0; ci < 2; ++ci) {
+        const TestCharacter& c = LoadTestCharacter(ci);
+        std::vector<glm::vec3> p;
+        PlayerPoseOutput o;
+        float worst_r = 0.0f, worst_top = 0.0f;
+        for (int i = 0; i <= 32; ++i) {
+            PlayerPoseInput in = RunInput(1.0f);
+            in.roll_phase = ROLL_TUCK_IN + (ROLL_TUCK_OUT - ROLL_TUCK_IN) * i / 32.0f;
+            ComputePlayerPose(c.mesh, c.clips, in, &o);
+            PoseVerticesMeters(c, o, &p);
+            const glm::vec3 ctr((o.spin_center.x - c.cx) * c.k, o.spin_center.y * c.k, (o.spin_center.z - c.cz) * c.k);
+            float r = 0.0f;
+            for (size_t v = 0; v < p.size(); ++v) {
+                const glm::vec3 d = p[v] - ctr;
+                r = std::max(r, std::sqrt(glm::dot(d, d)));
+            }
+            worst_r = std::max(worst_r, r);
+            worst_top = std::max(worst_top, ctr.y + r);
+        }
+        printf("Test_RollBallRadius[%d]: raio %.3f m, topo da bola %.3f m\n", ci, worst_r, worst_top);
+        // Só o guri: PLAYER_DRAW_HEIGHT foi escolhida por ele (decisão da
+        // dupla); a guria, com o coque, fica com uma bola um pouco maior.
+        if (ci == 0) {
+            assert(worst_r <= ROLL_RADIUS);
+            assert(worst_top <= 2.0f * ROLL_RADIUS);
+        }
+    }
+}
+
+void Test_FeetNotBelowGround()
+{
+    for (int ci = 0; ci < 2; ++ci) {
+        const TestCharacter& c = LoadTestCharacter(ci);
+        std::vector<glm::vec3> p;
+        PlayerPoseOutput o;
+        float lowest[3] = {1e9f, 1e9f, 1e9f};
+        for (int i = 0; i <= 30; ++i) {
+            // pouso
+            PlayerPoseInput in = RunInput(0.3f * i);
+            in.jump.land_time = JUMP_LAND_TIME * i / 30.0f;
+            in.jump.land_from_u = 1.0f;
+            ComputePlayerPose(c.mesh, c.clips, in, &o);
+            PoseVerticesMeters(c, o, &p);
+            for (size_t v = 0; v < p.size(); ++v) lowest[0] = std::min(lowest[0], p[v].y);
+            // desvio no chão
+            in = RunInput(0.3f * i);
+            in.lean = -1.0f + 2.0f * i / 30.0f;
+            ComputePlayerPose(c.mesh, c.clips, in, &o);
+            PoseVerticesMeters(c, o, &p);
+            for (size_t v = 0; v < p.size(); ++v) lowest[1] = std::min(lowest[1], p[v].y);
+            // morte
+            in = RunInput(0.3f * i);
+            in.dead = true;
+            in.death_time = 2.0f * i / 30.0f;
+            ComputePlayerPose(c.mesh, c.clips, in, &o);
+            PoseVerticesMeters(c, o, &p);
+            for (size_t v = 0; v < p.size(); ++v) lowest[2] = std::min(lowest[2], p[v].y);
+        }
+        printf("Test_FeetNotBelowGround[%d]: y min pouso %.3f, desvio %.3f, morte %.3f m\n",
+               ci, lowest[0], lowest[1], lowest[2]);
+        for (int k = 0; k < 3; ++k) assert(lowest[k] >= -0.02f);
+    }
+}
+
 int main()
 {
     Test_TrackStraightFrame();
@@ -5330,6 +5590,11 @@ int main()
     Test_LoadProtagonistB();
     Test_LoadProtagonistA();
     Test_LoadPlayerClips();
+    // Pose do jogador (player_pose.cpp)
+    Test_PlayerPoseContinuous();
+    Test_PlayerFitsCollisionBox();
+    Test_RollBallRadius();
+    Test_FeetNotBelowGround();
     printf("OK\n");
     return 0;
 }

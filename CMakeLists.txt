@@ -14,6 +14,7 @@ set(SOURCES
   src/skeleton.cpp
   src/cgltf.cpp
   src/gltf_character.cpp
+  src/player_pose.cpp
   src/track.cpp
   src/game.cpp
   src/camera.cpp
@@ -87,7 +88,7 @@ target_include_directories(${EXECUTABLE_NAME} BEFORE PRIVATE ${PROJECT_SOURCE_DI
 # Testes unitários da lógica do jogo (sem OpenGL/GLFW).
 # Compile com: cmake --build build --target logic_tests
 add_executable(logic_tests tests/logic_tests.cpp src/collisions.cpp src/bezier.cpp src/track.cpp src/game.cpp
-  src/camera.cpp src/scenery.cpp src/particles.cpp src/animation.cpp src/skeleton.cpp src/cgltf.cpp src/gltf_character.cpp)
+  src/camera.cpp src/scenery.cpp src/particles.cpp src/animation.cpp src/skeleton.cpp src/cgltf.cpp src/gltf_character.cpp src/player_pose.cpp)
 target_include_directories(logic_tests BEFORE PRIVATE ${PROJECT_SOURCE_DIR}/include ${PROJECT_SOURCE_DIR}/third_party/cgltf)
 
 if(WIN32)

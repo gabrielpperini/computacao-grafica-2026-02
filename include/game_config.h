@@ -14,13 +14,14 @@ const float JUMP_VELOCITY       = 11.0f;  // ~2 m de altura
 const float ROLL_DURATION       = 0.6f;   // s
 const float PLAYER_HEIGHT       = 1.8f;
 const float PLAYER_ROLL_HEIGHT  = 0.8f;
-// Caixa do jogador x modelo (data/procedural/player.obj, 1.8 m de altura):
-// tronco 0.4 m de largura, com os braços 0.66 m, e ~0.51 m de profundidade
-// (mochila atrás, bico do tênis à frente). A meia-largura (0.4) cobre o
-// personagem inteiro com folga de ~7 cm por lado; a meia-profundidade casa
-// com o modelo, para a morte ocorrer quando o personagem encosta, não antes.
-const float PLAYER_HALF_WIDTH   = 0.4f;
-const float PLAYER_HALF_DEPTH   = 0.27f;
+// Caixa do jogador x personagem (Protagonists da KayKit, desenhados com
+// PLAYER_DRAW_HEIGHT = 1.26 m, player_pose.h): meias-medidas = as do tronco,
+// da cabeça com o boné e da mochila do guri correndo e desviando
+// (Test_PlayerFitsCollisionBox: |x| 0.413 m, z ±0.449 m), arredondadas para
+// cima em 1 cm. Braços e pernas balançando ficam de fora; a guria usa a mesma
+// caixa (o coque dela passa um pouco atrás).
+const float PLAYER_HALF_WIDTH   = 0.42f;
+const float PLAYER_HALF_DEPTH   = 0.45f;
 const float MAX_DT              = 0.05f;  // s
 const float CHUNK_LENGTH        = 30.0f;  // m por bloco de spawn
 const float SPAWN_AHEAD         = 150.0f; // m gerados à frente do jogador
