@@ -35,6 +35,10 @@ out vec3 gouraud_specular;
 // (por vértice, calculado neste shader).
 uniform int shading_mode;
 
+// 1 = passe de sombra (main.cpp desenha a cena vista do sol para preencher o
+// shadow map): só a profundidade importa, nenhuma iluminação é calculada.
+uniform int shadow_pass;
+
 // ---------------------------------------------------------------------------
 // Iluminação Blinn-Phong: ambiente + difuso + especular, com um sol (luz
 // direcional) e até MAX_POINT_LIGHTS luzes pontuais (lâmpadas dos postes e
@@ -58,6 +62,22 @@ uniform vec4 point_light_position[MAX_POINT_LIGHTS]; // coordenadas de mundo (w 
 uniform vec3 point_light_color[MAX_POINT_LIGHTS];
 uniform vec3  material_ks;    // refletância especular Ks do objeto atual
 uniform float material_q;     // expoente especular q do objeto atual
+
+// Luz indireta (aproximada): ambient_color é o céu (hemisfério de cima) e
+// ambient_ground_color é a luz do sol rebatida pelo chão (hemisfério de baixo);
+// a normal escolhe a mistura. sky_fill_color é a luz espalhada pelo céu do lado
+// oposto ao sol (só difusa), para que as faces na sombra não fiquem chapadas.
+uniform vec3 ambient_ground_color;
+uniform vec3 sky_fill_color;
+
+// Sombras do sol (shadow mapping): shadow_map é o mapa de profundidade visto do
+// sol (unidade de textura 1, comparação feita pelo hardware), shadow_matrix leva
+// coordenadas de mundo para [0,1]^3 do mapa (projeção ortográfica do sol).
+// shadow_params: x = tamanho de um texel em UV, y = deslocamento pela normal
+// (m, contra "acne"), z = viés de profundidade, w = 1 liga as sombras.
+uniform sampler2DShadow shadow_map;
+uniform mat4 shadow_matrix;
+uniform vec4 shadow_params;
 
 // Túneis visíveis (Tarefa 4.2; veja main.cpp e include/scenery.h). Cada um é
 // um trecho reto: começa em tunnel_start[i].xyz (ponto da pista, no chão, na
@@ -110,15 +130,58 @@ void AddLight(vec3 l, vec3 I, vec3 n, vec3 v, inout vec3 diffuse, inout vec3 spe
         specular += material_ks * I * pow(max(0.0, dot(n, h / hl)), material_q);
 }
 
+// Amostras de Poisson no disco unitário para o filtro das sombras (PCF).
+const vec2 SHADOW_TAPS[12] = vec2[](
+    vec2(-0.326, -0.406), vec2(-0.840, -0.074), vec2(-0.696,  0.457),
+    vec2(-0.203,  0.621), vec2( 0.962, -0.195), vec2( 0.473, -0.480),
+    vec2( 0.519,  0.767), vec2( 0.185, -0.893), vec2( 0.507,  0.064),
+    vec2( 0.896,  0.412), vec2(-0.322, -0.933), vec2(-0.792, -0.598));
+
+// Fração do sol que chega ao ponto p (normal n): 1 = iluminado, 0 = na sombra
+// de algum objeto. Fora da região coberta pelo mapa vale 1 (com transição
+// suave perto da borda). O ponto é deslocado pela normal antes da consulta
+// (mais em ângulos rasantes) para a superfície não sombrear a si mesma.
+float SunShadow(vec3 p, vec3 n)
+{
+    if ( shadow_params.w < 0.5 )
+        return 1.0;
+    float ndotl = clamp(dot(n, normalize(sun_direction.xyz)), 0.0, 1.0);
+    vec3 q = p + n * shadow_params.y * (1.0 + 2.0 * (1.0 - ndotl));
+    vec4 c = shadow_matrix * vec4(q, 1.0);
+    c.xyz /= c.w;
+    if ( c.z >= 1.0 )
+        return 1.0;
+    vec2 border = min(c.xy, vec2(1.0) - c.xy);
+    float fade = smoothstep(0.0, 0.06, min(border.x, border.y));
+    if ( fade <= 0.0 )
+        return 1.0;
+    float ref = c.z - shadow_params.z;
+    float lit = 0.0;
+    for ( int i = 0; i < 12; ++i )
+        lit += texture(shadow_map, vec3(c.xy + SHADOW_TAPS[i] * shadow_params.x * 1.8, ref));
+    return mix(1.0, lit / 12.0, fade);
+}
+
 // p, n, v em coordenadas de mundo (n e v normalizados). diffuse já inclui o
 // termo ambiente; specular já inclui Ks.
 void BlinnPhong(vec3 p, vec3 n, vec3 v, out vec3 diffuse, out vec3 specular)
 {
     float sky = SkyVisibility(p);
-    diffuse  = ambient_color * mix(tunnel_shape.w, 1.0, sky);
+    // Dentro do túnel o sol já não chega: não precisa consultar o mapa.
+    float shadow = (sky > 0.0) ? SunShadow(p, n) : 1.0;
+
+    // Luz indireta: hemisfério céu/chão pela normal, mais escura perto do chão
+    // nas faces não horizontais (oclusão ambiente do encontro com o chão) e
+    // nas áreas de sombra (o objeto que tapa o sol também tapa parte do céu).
+    vec3 ambient = mix(ambient_ground_color, ambient_color, 0.5 + 0.5 * n.y);
+    float contact = 1.0 - 0.45 * (1.0 - abs(n.y)) * (1.0 - smoothstep(0.0, 1.2, p.y));
+    float occlusion = contact * mix(0.45, 1.0, shadow);
+    vec3 fill_dir = normalize(vec3(-sun_direction.x, 0.6, -sun_direction.z));
+    diffuse  = (ambient + sky_fill_color * max(0.0, dot(n, fill_dir)))
+               * mix(tunnel_shape.w, 1.0, sky) * occlusion;
     specular = vec3(0.0);
 
-    AddLight(normalize(sun_direction.xyz), sun_color * sky, n, v, diffuse, specular);
+    AddLight(normalize(sun_direction.xyz), sun_color * sky * shadow, n, v, diffuse, specular);
 
     for ( int i = 0; i < num_point_lights && i < MAX_POINT_LIGHTS; ++i )
     {
@@ -184,7 +247,7 @@ void main()
     // refaz a conta por fragmento).
     gouraud_diffuse  = vec3(0.0);
     gouraud_specular = vec3(0.0);
-    if ( shading_mode == 1 )
+    if ( shading_mode == 1 && shadow_pass == 0 )
     {
         vec3 n = normal.xyz;
         float nl = length(n);

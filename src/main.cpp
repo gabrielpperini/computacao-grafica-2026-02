@@ -478,6 +478,14 @@ GLuint g_GroundPlaneVAO = 0;
 const float GROUND_PLANE_DROP = 0.05f;  // m abaixo das faixas
 void CreateGroundPlane();
 void DrawGroundPlane(const glm::vec4& camera_position);
+// Shadow map do sol: textura de profundidade + framebuffer (CreateShadowMap) e
+// as matrizes view/projection do sol para o quadro (ComputeSunShadowMatrices).
+GLuint g_ShadowMapFbo = 0;
+GLuint g_ShadowMapTexture = 0;
+int    g_ShadowMapSize = 0;   // 0 = sem sombras (framebuffer incompleto)
+int    g_FramebufferWidth = 800, g_FramebufferHeight = 600; // viewport da janela
+void CreateShadowMap();
+void ComputeSunShadowMatrices(const CameraPose& pose, glm::mat4* light_view, glm::mat4* light_projection);
 const int PARTICLES_PER_COIN    = 30;
 const int PARTICLES_PER_POWERUP = 80;
 const glm::vec3 PARTICLE_COIN_COLOR = glm::vec3(1.00f, 0.78f, 0.20f); // dourado
@@ -545,15 +553,38 @@ GLint g_tunnel_forward_uniform;
 GLint g_tunnel_shape_uniform;
 GLint g_fog_color_uniform;
 GLint g_fog_params_uniform;
+GLint g_ambient_ground_color_uniform; // luz indireta vinda do chão
+GLint g_sky_fill_color_uniform;       // luz espalhada pelo céu (lado oposto ao sol)
+GLint g_shadow_matrix_uniform;        // mundo -> [0,1]^3 do shadow map
+GLint g_shadow_params_uniform;
+GLint g_shadow_pass_uniform;
 
 // Cena: sol (luz direcional) e luzes pontuais dos postes.
 // SUN_DIRECTION aponta da superfície PARA o sol: de cima, um pouco de lado e
 // de TRÁS do jogador (+Z com heading 0), para que as faces dos obstáculos
 // voltadas para a câmera (normal +Z) também recebam luz direta.
-const glm::vec4 SUN_DIRECTION    = glm::vec4(0.30f, 1.00f, 0.70f, 0.0f);
-const glm::vec3 SUN_COLOR        = glm::vec3(0.95f, 0.92f, 0.82f);
-const glm::vec3 AMBIENT_COLOR    = glm::vec3(0.22f, 0.25f, 0.32f); // céu azulado
-const glm::vec3 LAMP_LIGHT_COLOR = glm::vec3(2.8f, 2.0f, 1.0f);   // luz quente, intensidade > 1
+const glm::vec4 SUN_DIRECTION    = glm::vec4(0.60f, 0.90f, 0.60f, 0.0f);
+const glm::vec3 SUN_COLOR        = glm::vec3(1.05f, 1.00f, 0.88f);
+const glm::vec3 AMBIENT_COLOR    = glm::vec3(0.22f, 0.26f, 0.34f); // céu azulado (hemisfério de cima)
+// Luz indireta: o sol rebatido pelo chão (brita/terra, tom quente) ilumina as
+// faces voltadas para baixo e a base das laterais; o céu do lado oposto ao sol
+// clareia as faces que o sol não alcança (veja BlinnPhong nos shaders).
+const glm::vec3 AMBIENT_GROUND_COLOR = glm::vec3(0.20f, 0.17f, 0.13f);
+const glm::vec3 SKY_FILL_COLOR       = glm::vec3(0.10f, 0.12f, 0.16f);
+
+// Sombras do sol (shadow mapping). O mapa de profundidade é a cena vista do
+// sol com projeção ortográfica (Matrix_Orthographic) num quadrado de lado
+// 2*SHADOW_RADIUS centrado SHADOW_CENTER_AHEAD m à frente da câmera (no plano
+// horizontal): cobre ~20 m atrás da câmera até perto do início da névoa.
+// SHADOW_DEPTH_RANGE: metade da profundidade do volume ao longo do raio de sol.
+const int   SHADOW_MAP_SIZE      = 4096;   // texels (limitado a GL_MAX_TEXTURE_SIZE)
+const float SHADOW_RADIUS        = 55.0f;  // m
+const float SHADOW_CENTER_AHEAD  = 35.0f;  // m
+const float SHADOW_DEPTH_RANGE   = 90.0f;  // m
+const float SHADOW_DEPTH_BIAS    = 0.0004f; // em [0,1] da profundidade (~7 cm)
+// Luz quente dos postes. Mais fraca desde as sombras do sol: de dia, com 2.8
+// ela iluminava as sombras quase como o próprio sol e elas sumiam.
+const glm::vec3 LAMP_LIGHT_COLOR = glm::vec3(1.0f, 0.72f, 0.36f);
 // Luminárias do teto do túnel: luz mais branca e mais fraca que a dos postes
 // (são várias, a cada 10 m, e as paredes ficam perto delas: com a mesma
 // intensidade o túnel ficaria tão claro quanto o dia lá fora).
@@ -689,6 +720,9 @@ int main(int argc, char* argv[])
     // para renderização. Veja slides 180-200 do documento Aula_03_Rendering_Pipeline_Grafico.pdf.
     //
     LoadShadersFromFiles();
+
+    // Framebuffer e textura de profundidade das sombras do sol.
+    CreateShadowMap();
 
     // Carregamos as imagens de textura (fontes e licenças em data/FONTES.txt).
     // Cada objeto escolhe a sua em DrawObject(), que a liga na unidade de
@@ -1011,6 +1045,12 @@ int main(int argc, char* argv[])
         glUniform3f(g_sun_color_uniform, SUN_COLOR.x * sun_k, SUN_COLOR.y * sun_k, SUN_COLOR.z * sun_k);
         glUniform3f(g_ambient_color_uniform, AMBIENT_COLOR.x * amb_k, AMBIENT_COLOR.y * amb_k,
                     AMBIENT_COLOR.z * amb_k);
+        // A luz indireta vem do sol (rebatida pelo chão) e do céu: escurece com
+        // o ambiente quando a câmera entra no túnel.
+        glUniform3f(g_ambient_ground_color_uniform, AMBIENT_GROUND_COLOR.x * amb_k,
+                    AMBIENT_GROUND_COLOR.y * amb_k, AMBIENT_GROUND_COLOR.z * amb_k);
+        glUniform3f(g_sky_fill_color_uniform, SKY_FILL_COLOR.x * amb_k, SKY_FILL_COLOR.y * amb_k,
+                    SKY_FILL_COLOR.z * amb_k);
         glUniform1i(g_num_point_lights_uniform, (GLint)picked_lamps.size());
         glUniform4fv(g_point_light_position_uniform, MAX_POINT_LIGHTS, light_pos);
         glUniform3fv(g_point_light_color_uniform, MAX_POINT_LIGHTS, light_col);
@@ -1047,72 +1087,131 @@ int main(int argc, char* argv[])
         glUniform3f(g_fog_color_uniform, SKY_COLOR.x, SKY_COLOR.y, SKY_COLOR.z);
         glUniform3f(g_fog_params_uniform, FOG_START, FOG_END, g_TunnelDimming);
 
-        // Túneis: instâncias do módulo de abóbada (a cada 4 m) e dos dois
-        // portais, mais as luminárias emissivas do teto. São desenhados ANTES
-        // do chão, dos trilhos e dos demais objetos opacos: a abóbada, grande
-        // e perto da câmera, enche o z-buffer primeiro (early-Z) e o fragment
-        // shader (caro) deixa de rodar para o que fica atrás dela.
+        // Listas do trecho visível e faixas dinâmicas (chão, dormentes, trilhos
+        // e muros): montadas uma vez por quadro e usadas nos dois passes abaixo.
         ComputeTunnelPieces(g_Game.track, player.s, &tunnel_pieces);
+        ComputeBuildings(g_Game.track, player.s, &buildings);
+        BuildGroundStrips(g_Game.track, player.s, &ground_batch);
+        UpdateDynamicStripMesh(&g_TrackGround, ground_batch);
+        BuildSleeperStrips(g_Game.track, player.s, &sleepers_batch);
+        UpdateDynamicStripMesh(&g_TrackSleepers, sleepers_batch);
+        BuildRailStrips(g_Game.track, player.s, &rails_batch);
+        UpdateDynamicStripMesh(&g_TrackRails, rails_batch);
+        BuildRetainingWallStrips(g_Game.track, player.s, &walls_batch);
+        UpdateDynamicStripMesh(&g_RetainingWalls, walls_batch);
+
+        // Objetos que fazem sombra (além das peças dos túneis): todos os
+        // opacos, menos o chão, que só a recebe, e as luminárias do túnel, que
+        // ficam dentro da sombra dele. Usado no passe de sombra e, depois, no
+        // passe normal.
+        auto draw_shadow_casters = [&]()
+        {
+            DrawDynamicStripMesh(g_TrackSleepers, SLEEPER, g_Tex.wood, UV_OBJ);
+            DrawDynamicStripMesh(g_TrackRails, RAIL, g_Tex.metal, UV_OBJ);
+            DrawDynamicStripMesh(g_RetainingWalls, WALL, g_Tex.stone, UV_OBJ, 1.0f, STONE_WALL_TINT);
+            // Jogador: personagem articulado (veja DrawPlayer()).
+            DrawPlayer(player, player_frame);
+            // Prédios: instâncias dos modelos de prédio, um por posição.
+            for (size_t i = 0; i < buildings.size(); ++i)
+                DrawBuilding(g_Game.track, buildings[i]);
+            // Postes de luz: modelo do poste + cabeça emissiva.
+            for (size_t i = 0; i < lamps.size(); ++i)
+                if (lamps[i].s >= draw_from_s)
+                    DrawLamp(g_Game.track, lamps[i]);
+            // Obstáculos: cada um é o seu modelo escalado para a caixa de colisão.
+            for (size_t i = 0; i < g_Game.obstacles.size(); ++i)
+                DrawObstacle(g_Game.obstacles[i]);
+            // Moedas: instâncias do modelo da moeda, girando (ângulo acumulado por dt).
+            for (size_t i = 0; i < g_Game.coins.size(); ++i)
+                if (!g_Game.coins[i].collected)
+                    DrawCoin(g_Game.coins[i]);
+            // Power-ups ainda não coletados: o modelo do tipo, flutuando e girando.
+            for (size_t i = 0; i < g_Game.powerups.size(); ++i)
+                if (!g_Game.powerups[i].collected)
+                    DrawPowerUp(g_Game.powerups[i]);
+            // Porco voador do cofrinho, voando na curva de Bézier no céu.
+            if (g_Game.pig.active)
+                DrawFlyingPig(g_Game);
+        };
+
+        // Passe de sombra: a cena vista do sol (projeção ortográfica) só com
+        // profundidade, no framebuffer do shadow map. Sem culling (malhas
+        // abertas também fazem sombra) e com polygon offset contra "acne".
+        // O shadow map sai da unidade 1 durante o passe (não pode ser lido e
+        // escrito ao mesmo tempo).
+        if (g_ShadowMapSize > 0)
+        {
+            glm::mat4 light_view, light_projection;
+            ComputeSunShadowMatrices(pose, &light_view, &light_projection);
+
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_2D, 0);
+            glActiveTexture(GL_TEXTURE0);
+            glBindFramebuffer(GL_FRAMEBUFFER, g_ShadowMapFbo);
+            glViewport(0, 0, g_ShadowMapSize, g_ShadowMapSize);
+            glClear(GL_DEPTH_BUFFER_BIT);
+            glDisable(GL_CULL_FACE);
+            glEnable(GL_POLYGON_OFFSET_FILL);
+            glPolygonOffset(1.5f, 3.0f);
+            glUniform1i(g_shadow_pass_uniform, 1);
+            glUniformMatrix4fv(g_view_uniform, 1, GL_FALSE, glm::value_ptr(light_view));
+            glUniformMatrix4fv(g_projection_uniform, 1, GL_FALSE, glm::value_ptr(light_projection));
+
+            for (size_t i = 0; i < tunnel_pieces.size(); ++i)
+                DrawTunnelPiece(g_Game.track, tunnel_pieces[i]);
+            draw_shadow_casters();
+
+            glUniform1i(g_shadow_pass_uniform, 0);
+            glDisable(GL_POLYGON_OFFSET_FILL);
+            glEnable(GL_CULL_FACE);
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glViewport(0, 0, g_FramebufferWidth, g_FramebufferHeight);
+            glUniformMatrix4fv(g_view_uniform, 1, GL_FALSE, glm::value_ptr(view));
+            glUniformMatrix4fv(g_projection_uniform, 1, GL_FALSE, glm::value_ptr(projection));
+
+            // Mundo -> [0,1]^3 do mapa: B * P_sol * V_sol, com B levando o
+            // NDC [-1,1] para [0,1] (coordenadas de textura e profundidade).
+            const glm::mat4 bias = Matrix(0.5f, 0.0f, 0.0f, 0.5f,
+                                          0.0f, 0.5f, 0.0f, 0.5f,
+                                          0.0f, 0.0f, 0.5f, 0.5f,
+                                          0.0f, 0.0f, 0.0f, 1.0f);
+            const glm::mat4 shadow_matrix = bias * light_projection * light_view;
+            const float texel_m = 2.0f * SHADOW_RADIUS / (float)g_ShadowMapSize;
+            glUniformMatrix4fv(g_shadow_matrix_uniform, 1, GL_FALSE, glm::value_ptr(shadow_matrix));
+            glUniform4f(g_shadow_params_uniform, 1.0f / (float)g_ShadowMapSize, 1.5f * texel_m,
+                        SHADOW_DEPTH_BIAS, 1.0f);
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_2D, g_ShadowMapTexture);
+            glActiveTexture(GL_TEXTURE0);
+        }
+        else
+        {
+            glUniform4f(g_shadow_params_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
+        }
+
+        // Passe normal. Túneis: instâncias do módulo de abóbada (a cada 4 m) e
+        // dos dois portais, mais as luminárias emissivas do teto. São desenhados ANTES do chão, dos
+        // trilhos e dos demais objetos opacos: a abóbada, grande e perto da
+        // câmera, enche o z-buffer primeiro (early-Z) e o fragment shader
+        // (caro) deixa de rodar para o que fica atrás dela.
         for (size_t i = 0; i < tunnel_pieces.size(); ++i)
             DrawTunnelPiece(g_Game.track, tunnel_pieces[i]);
         for (size_t i = 0; i < tunnel_lamps.size(); ++i)
             if (tunnel_lamps[i] >= draw_from_s)
                 DrawTunnelLamp(g_Game.track, tunnel_lamps[i]);
 
-        // Chão, dormentes e trilhos: faixas reconstruídas a partir da pista no
-        // trecho visível em torno do jogador. As UV das faixas já estão em
-        // "ladrilhos" de tamanho fixo em metros (sem esticar). O chão tem duas
-        // texturas: brita no leito da pista (faixa 0) e terra nos lados.
-        BuildGroundStrips(g_Game.track, player.s, &ground_batch);
-        UpdateDynamicStripMesh(&g_TrackGround, ground_batch);
+        // Chão: faixas reconstruídas a partir da pista no trecho visível em
+        // torno do jogador. As UV das faixas já estão em "ladrilhos" de tamanho
+        // fixo em metros (sem esticar). O chão tem duas texturas: brita no
+        // leito da pista (faixa 0) e terra nos lados.
         DrawDynamicStripMesh(g_TrackGround, GROUND, g_Tex.gravel, UV_OBJ, 1.0f,
                              GRAVEL_TINT, 0, 1);
         DrawDynamicStripMesh(g_TrackGround, GROUND, g_Tex.terrain, UV_OBJ, 1.0f,
                              glm::vec3(1.0f, 1.0f, 1.0f), 1, -1);
 
-        BuildSleeperStrips(g_Game.track, player.s, &sleepers_batch);
-        UpdateDynamicStripMesh(&g_TrackSleepers, sleepers_batch);
-        DrawDynamicStripMesh(g_TrackSleepers, SLEEPER, g_Tex.wood, UV_OBJ);
-
-        BuildRailStrips(g_Game.track, player.s, &rails_batch);
-        UpdateDynamicStripMesh(&g_TrackRails, rails_batch);
-        DrawDynamicStripMesh(g_TrackRails, RAIL, g_Tex.metal, UV_OBJ);
-
-        // Muros de contenção de pedra dos dois lados da pista (fora dos túneis).
-        BuildRetainingWallStrips(g_Game.track, player.s, &walls_batch);
-        UpdateDynamicStripMesh(&g_RetainingWalls, walls_batch);
-        DrawDynamicStripMesh(g_RetainingWalls, WALL, g_Tex.stone, UV_OBJ, 1.0f, STONE_WALL_TINT);
-
-        // Jogador: personagem articulado (veja DrawPlayer()).
-        DrawPlayer(player, player_frame);
-
-        // Prédios: instâncias dos modelos de prédio, um por posição.
-        ComputeBuildings(g_Game.track, player.s, &buildings);
-        for (size_t i = 0; i < buildings.size(); ++i)
-            DrawBuilding(g_Game.track, buildings[i]);
-
-        // Postes de luz: modelo do poste + cabeça emissiva.
-        for (size_t i = 0; i < lamps.size(); ++i)
-            if (lamps[i].s >= draw_from_s)
-                DrawLamp(g_Game.track, lamps[i]);
-
-        // Obstáculos: cada um é o seu modelo escalado para a caixa de colisão.
-        for (size_t i = 0; i < g_Game.obstacles.size(); ++i)
-            DrawObstacle(g_Game.obstacles[i]);
-
-        // Moedas: instâncias do modelo da moeda, girando (ângulo acumulado por dt).
-        for (size_t i = 0; i < g_Game.coins.size(); ++i)
-            if (!g_Game.coins[i].collected)
-                DrawCoin(g_Game.coins[i]);
-
-        // Power-ups ainda não coletados: o modelo do tipo, flutuando e girando.
-        for (size_t i = 0; i < g_Game.powerups.size(); ++i)
-            if (!g_Game.powerups[i].collected)
-                DrawPowerUp(g_Game.powerups[i]);
-
-        // Porco voador do cofrinho, voando na curva de Bézier no céu.
-        if (g_Game.pig.active)
-            DrawFlyingPig(g_Game);
+        // Dormentes, trilhos, muros, jogador, prédios, postes, obstáculos,
+        // moedas, power-ups e porco.
+        draw_shadow_casters();
 
         // Chão até o horizonte: por último entre os opacos (só os pixels que
         // nenhum outro objeto cobriu passam pelo teste de profundidade).
@@ -1926,6 +2025,88 @@ void CreateParticleQuad()
     }
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindVertexArray(0);
+}
+
+// Cria o shadow map do sol: textura de profundidade SHADOW_MAP_SIZE^2 (ou o
+// maior tamanho que a GPU aceita) com comparação no hardware (sampler2DShadow:
+// texture() devolve a fração das amostras iluminadas, filtrada pelo GL_LINEAR)
+// e um framebuffer só com ela (sem cor). Fora do mapa a borda vale 1 (sem
+// sombra). Se o framebuffer não ficar completo, o jogo segue sem sombras.
+void CreateShadowMap()
+{
+    GLint max_size = 0;
+    glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_size);
+    const int size = std::min(SHADOW_MAP_SIZE, (int)max_size);
+
+    glGenTextures(1, &g_ShadowMapTexture);
+    glBindTexture(GL_TEXTURE_2D, g_ShadowMapTexture);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, size, size, 0, GL_DEPTH_COMPONENT,
+                 GL_UNSIGNED_INT, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_BORDER);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_BORDER);
+    const float border[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    glTexParameterfv(GL_TEXTURE_2D, GL_TEXTURE_BORDER_COLOR, border);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+
+    glGenFramebuffers(1, &g_ShadowMapFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, g_ShadowMapFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, g_ShadowMapTexture, 0);
+    glDrawBuffer(GL_NONE);
+    glReadBuffer(GL_NONE);
+    const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+
+    if (status != GL_FRAMEBUFFER_COMPLETE)
+    {
+        fprintf(stderr, "Aviso: framebuffer do shadow map incompleto (0x%x); jogo sem sombras.\n", status);
+        g_ShadowMapSize = 0;
+        glBindTexture(GL_TEXTURE_2D, 0);
+        return;
+    }
+    g_ShadowMapSize = size;
+
+    // O mapa fica ligado na unidade 1 (o sampler "shadow_map" dos shaders);
+    // DrawObject() só troca a textura da unidade 0.
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, g_ShadowMapTexture);
+    glActiveTexture(GL_TEXTURE0);
+}
+
+// Matrizes do sol para o passe de sombra. View: câmera look-at na origem
+// olhando no sentido da luz (-SUN_DIRECTION) — como a luz é direcional, só a
+// orientação importa, e ela nunca muda. Projection: ortográfica (o sol está
+// "no infinito": raios paralelos) num quadrado de lado 2*SHADOW_RADIUS em
+// volta do ponto SHADOW_CENTER_AHEAD m à frente da câmera, no plano
+// horizontal. O centro é arredondado para a grade de texels do mapa: com a
+// câmera andando, as bordas das sombras não "tremulam" (shimmering).
+void ComputeSunShadowMatrices(const CameraPose& pose, glm::mat4* light_view, glm::mat4* light_projection)
+{
+    const glm::vec4 origin = glm::vec4(0.0f, 0.0f, 0.0f, 1.0f);
+    const glm::vec4 to_sun = SUN_DIRECTION / norm(SUN_DIRECTION);
+    *light_view = Matrix_Camera_View(origin, -to_sun, glm::vec4(0.0f, 1.0f, 0.0f, 0.0f));
+
+    // Centro: à frente da câmera no plano horizontal (olhando para cima ou
+    // para baixo na câmera livre, usa só o centro dela).
+    glm::vec4 forward = glm::vec4(pose.view_vector.x, 0.0f, pose.view_vector.z, 0.0f);
+    const float fl = norm(forward);
+    glm::vec4 center = pose.position;
+    if (fl > 1e-4f)
+        center += forward * (SHADOW_CENTER_AHEAD / fl);
+    center.y = 0.0f;
+
+    glm::vec4 c = (*light_view) * center;
+    const float texel = 2.0f * SHADOW_RADIUS / (float)g_ShadowMapSize;
+    c.x = std::floor(c.x / texel) * texel;
+    c.y = std::floor(c.y / texel) * texel;
+
+    // near/far no sistema da câmera do sol (z negativo à frente dela), como
+    // em Matrix_Orthographic: near = mais perto do sol.
+    *light_projection = Matrix_Orthographic(c.x - SHADOW_RADIUS, c.x + SHADOW_RADIUS,
+                                            c.y - SHADOW_RADIUS, c.y + SHADOW_RADIUS,
+                                            c.z + SHADOW_DEPTH_RANGE, c.z - SHADOW_DEPTH_RANGE);
 }
 
 // Quadrado unitário [-0.5, 0.5]^2 no plano XZ (y = 0), normal +Y, como
@@ -2783,10 +2964,17 @@ void LoadShadersFromFiles()
     g_tunnel_shape_uniform         = glGetUniformLocation(g_GpuProgramID, "tunnel_shape");
     g_fog_color_uniform            = glGetUniformLocation(g_GpuProgramID, "fog_color");
     g_fog_params_uniform           = glGetUniformLocation(g_GpuProgramID, "fog_params");
+    g_ambient_ground_color_uniform = glGetUniformLocation(g_GpuProgramID, "ambient_ground_color");
+    g_sky_fill_color_uniform       = glGetUniformLocation(g_GpuProgramID, "sky_fill_color");
+    g_shadow_matrix_uniform        = glGetUniformLocation(g_GpuProgramID, "shadow_matrix");
+    g_shadow_params_uniform        = glGetUniformLocation(g_GpuProgramID, "shadow_params");
+    g_shadow_pass_uniform          = glGetUniformLocation(g_GpuProgramID, "shadow_pass");
 
     // Variável em "shader_fragment.glsl" para acesso da textura do objeto (unidade 0)
     glUseProgram(g_GpuProgramID);
     glUniform1i(glGetUniformLocation(g_GpuProgramID, "TextureImage0"), 0);
+    // Shadow map do sol: fica sempre ligado na unidade 1 (veja CreateShadowMap).
+    glUniform1i(glGetUniformLocation(g_GpuProgramID, "shadow_map"), 1);
     glUseProgram(0);
 }
 
@@ -3280,6 +3468,9 @@ void FramebufferSizeCallback(GLFWwindow* window, int width, int height)
         return;
 
     glViewport(0, 0, width, height);
+    // Guardado para restaurar o viewport depois do passe de sombra.
+    g_FramebufferWidth = width;
+    g_FramebufferHeight = height;
 
     // Atualizamos também a razão que define a proporção da janela (largura /
     // altura), a qual será utilizada na definição das matrizes de projeção,

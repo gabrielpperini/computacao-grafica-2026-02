@@ -138,7 +138,7 @@ mora no código e como é verificado.
 | Duas câmeras consideravelmente distintas | ✅ (1) 3ª pessoa look-at (`ThirdPersonCamera`, `camera.cpp`), com a adaptação ao túnel do SPEC (Tarefa 4.2: dentro do túnel desce para 2.2 m e chega a 4 m do jogador, suavemente, e volta ao sair; nunca encosta no teto de 7 m); (2) câmera livre "fly" (`FreeCamera`, Tarefa 5.1): `C` alterna `PLAYING` ↔ `FREE_CAMERA` com o jogo congelado, WASD/Espaço/Shift voam a 10 m/s, o mouse gira (pitch ±89°) |
 | Instâncias (≥2 Model matrices sobre o mesmo VAO) | ✅ cada modelo é carregado uma vez e desenhado com uma `model` por ocorrência: moedas, barreiras, placas, carros de trem, prédios (6 modelos da Kenney + 3 de tijolo em ~28 posições), postes, módulos de túnel (um a cada 4 m) e portais |
 | Testes de intersecção com propósito, em `collisions.cpp` | ✅ `Game::Update()`: caixa varrida do jogador × partes dos obstáculos (`AABBIntersectsAABB`, com a varredura em `SweepAABB`/`SweepAABBAlongZ`, também em `collisions.cpp`) → game over; esfera da moeda × caixa do jogador (`SphereIntersectsAABB`) → coleta; Tarefa 4.4: rampa sob a pegada (`RampHeightUnder`/`RampHeightAt`) → o jogador sobe nela; pouso no teto do trem (`LandsOnTop`, com a base interpolada no instante em que entra na pegada do trem) → anda em cima dele (o trem só mata abaixo do teto); teto do túnel (`CeilingPenetration`, `TunnelApproachCeiling`) → a cabeça não atravessa a abóbada; Tarefa 5.2: power-up × caixa do jogador (`SphereIntersectsAABB`) → coleta, e esfera de alcance do ímã × moeda (`SphereIntersectsSphere`) → a moeda é puxada; revisão final: em pé sobre o teto (`StandsOnTop`) → o trem não mata e vira o chão da câmera, trem móvel × obstáculo à frente na faixa (`StopBehindAlongZ`) → para, e sobreposição ao longo de s no spawn (`SpanTouchesBoxAlongZ`, `PointNearBoxAlongZ`); câmera livre: esfera da câmera × chão, caixas do cenário/obstáculos/jogador e peças do túnel (`FreeCameraBlocked`, `SphereHitsTunnel`) → ela não atravessa nada e desliza ao longo do que encosta — `game.cpp` e `main.cpp` só chamam |
-| Iluminação **não-trivial** em todos os objetos | ✅ Blinn-Phong (ambiente + difuso + especular) com sol direcional + até 8 luzes pontuais (lâmpadas dos postes e do teto dos túneis, atenuação quadrática, com fade suave ao entrar/sair das 8 mais próximas — revisão final); dentro dos túneis o sol e o céu não chegam (`SkyVisibility()` no shader) e, com a câmera lá dentro, o sol cai para 20% numa rampa de 0.5 s; **Phong** (por fragmento) em todos os objetos e **Gouraud** (por vértice, `shading_mode = 1`) nas moedas; material por tipo de objeto em `MaterialFor()` (`main.cpp`) |
+| Iluminação **não-trivial** em todos os objetos | ✅ Blinn-Phong (ambiente + difuso + especular) com sol direcional + até 8 luzes pontuais (lâmpadas dos postes e do teto dos túneis, atenuação quadrática, com fade suave ao entrar/sair das 8 mais próximas — revisão final); dentro dos túneis o sol e o céu não chegam (`SkyVisibility()` no shader) e, com a câmera lá dentro, o sol cai para 20% numa rampa de 0.5 s; **Phong** (por fragmento) em todos os objetos e **Gouraud** (por vértice, `shading_mode = 1`) nas moedas; material por tipo de objeto em `MaterialFor()` (`main.cpp`); **sombras do sol** por shadow mapping (passe de profundidade com `Matrix_Orthographic`/`Matrix_Camera_View`, PCF de 12 amostras) e **luz indireta** aproximada (hemisfério céu/chão, preenchimento do céu, oclusão perto do chão e na sombra) — veja "Sombras e luz indireta" |
 | Texturas em todos os objetos, ≥3 imagens distintas | ✅ `DrawObject()` liga uma textura por objeto na unidade 0; 11 imagens (`g_Tex`): terreno, brita, madeira dos dormentes, metal dos trilhos, tijolos (portais e prédios de tijolo), pedra dos muros (`stone_wall`) e da abóbada dos túneis (`castle_wall_slates`) (Poly Haven), colormaps da Kenney (trem, prédios, poste) e o atlas procedural (personagem, barreiras, placa, moeda, power-ups, vidraças); padrões em densidade fixa por metro (nada esticado). SPEC "paredes com texturas de pedra, prédios com texturas de tijolos": muros de pedra contínuos ao lado da pista e 1 em cada 3 prédios de tijolo (revisão final, veja "Muros de pedra e prédios de tijolo") |
 | Curva de Bézier cúbica movimentando ≥1 objeto | ✅ `include/bezier.h`, `src/bezier.cpp`; porco voador do cofrinho (`Game::pig`, Tarefa 5.3) |
 | Túneis (SPEC) | ✅ Tarefa 4.2: o gerador às vezes (1/3 de chance por reta elegível) põe um túnel de 40–80 m (múltiplo de 4 m) entre duas retas (reta, túnel, reta; nunca na largada); módulos de abóbada de pedra (vão de 10 m, 7 m de altura: trens passam em todas as faixas) e portais de tijolo como instâncias, luminárias no teto a cada 10 m como luzes pontuais; prédios e postes de rua são omitidos ao longo do túnel |
@@ -259,7 +259,8 @@ Cenários atuais: `smoke`, `lane_jump_roll` (faixa, pulo, rolamento; sem spawn),
 (60 s de corrida; sem spawn), `obstacle_types` (close-up de cada obstáculo e das moedas),
 `coins` (fileira de boas-vindas coletada), `lighting` (Blinn-Phong com spawn), `showcase`
 (arranjo fixo com um exemplar de cada obstáculo, 2 trens e moedas, + foto do pulo — imagem para
-o README/vídeo), `powerups` (ímã + x2 + tênis + cofrinho postos na faixa do jogador, moedas só nas faixas vizinhas:
+o README/vídeo), `shadows` (mesmo arranjo; confere que o shadow map foi criado e fotografa as sombras
+correndo e no pulo), `powerups` (ímã + x2 + tênis + cofrinho postos na faixa do jogador, moedas só nas faixas vizinhas:
 confere que o ímã as coleta, que valem 20 pontos com o x2 e 10 depois que expira, e que o pulo
 com tênis é > 1.8x o comum; fotos com o HUD de tempos), `game_over` (bate sem entrada) e `restart` /
 `restart_space` (Enter/Espaço reiniciam; Espaço não vira pulo), `curve` (jogador posto 24 m
@@ -398,7 +399,8 @@ Três pontos precisam ser mantidos em sincronia manualmente:
   iluminação (`sun_direction`, `sun_color`, `ambient_color`, `num_point_lights`, `point_light_position[8]`,
   `point_light_color[8]`, `shading_mode`, `material_kd_tint`, `material_ks`, `material_q`, `material_emissive`,
   e dos túneis: `num_tunnels`, `tunnel_start[4]`, `tunnel_forward[4]`, `tunnel_shape`; da névoa:
-  `fog_color`, `fog_params`) têm seus
+  `fog_color`, `fog_params`; das sombras e da luz indireta: `ambient_ground_color`, `sky_fill_color`,
+  `shadow_matrix`, `shadow_params`, `shadow_pass`, sampler `shadow_map` na unidade 1) têm seus
   locations cacheados nos globais `g_*_uniform` em `LoadShadersFromFiles()`. Um uniform novo
   precisa ser declarado no shader, ter o global criado e o `glGetUniformLocation()` adicionado ali.
 - **Tamanhos dos arrays**: `MAX_POINT_LIGHTS` (`scenery.h`) e `MAX_TUNNELS` (= `MAX_SHADER_TUNNELS`,
@@ -430,6 +432,27 @@ Teste: `Test_PointLightsNoPop` (maior salto de intensidade por passo de 5 cm: 0.
 está **duplicada** em `shader_vertex.glsl` (Gouraud: `gouraud_diffuse`/`gouraud_specular` por vértice)
 e `shader_fragment.glsl` (Phong): GLSL não tem include, então os dois blocos devem ficar textualmente
 idênticos. As cabeças dos postes (`LAMP`) são emissivas.
+
+**Sombras e luz indireta** (2026-12-07, pedido da dupla): **shadow mapping** do sol. `CreateShadowMap()`
+(`main.cpp`) cria uma textura de profundidade `SHADOW_MAP_SIZE` = 4096² (limitada a `GL_MAX_TEXTURE_SIZE`;
+framebuffer incompleto = jogo sem sombras, `g_ShadowMapSize = 0`) com comparação no hardware
+(`sampler2DShadow`), ligada **sempre na unidade 1**. A cada quadro, `ComputeSunShadowMatrices()` monta a view
+do sol (`Matrix_Camera_View` na origem olhando para `-SUN_DIRECTION`) e uma `Matrix_Orthographic` de lado
+2·`SHADOW_RADIUS` (110 m) centrada `SHADOW_CENTER_AHEAD` (35 m) à frente da câmera, com o centro arredondado
+para a grade de texels (sem tremular). O laço principal monta as listas/faixas uma vez e desenha os
+"projetores" (lambda `draw_shadow_casters`: tudo menos o chão e as luminárias do túnel; as peças do túnel à
+parte) primeiro no FBO do mapa (`shadow_pass = 1`: o vertex shader não faz Gouraud e o fragment shader só
+retorna; sem culling, com `glPolygonOffset`; o mapa sai da unidade 1 durante o passe) e depois no passe
+normal. No bloco duplicado dos shaders, `SunShadow(p, n)` desloca o ponto pela normal (mais em ângulo
+rasante), aplica `SHADOW_DEPTH_BIAS` e faz PCF com 12 amostras de Poisson; some suavemente na borda do mapa
+(além de ~90 m da câmera não há sombra). Dentro do túnel (`SkyVisibility` = 0) o mapa nem é consultado.
+**Luz indireta** em `BlinnPhong`: ambiente em hemisfério (`ambient_color` = céu em cima,
+`ambient_ground_color` = sol rebatido pelo chão embaixo, misturados por `n.y`), `sky_fill_color` só difusa
+vinda do lado oposto ao sol, oclusão de contato (faces não horizontais escurecem até 45% nos 1.2 m de baixo)
+e o ambiente cai para 45% na sombra do sol. Com as sombras, os postes ficaram mais fracos
+(`LAMP_LIGHT_COLOR` = (1.0, 0.72, 0.36); com 2.8 eles "lavavam" as sombras de dia) e o sol mais baixo e de
+lado (`SUN_DIRECTION` = (0.6, 0.9, 0.6)), com sombras mais compridas. Custo: ~1.5 ms por quadro no
+`perf_heavy` (Mac M-series, build `-g`). E2E: `shadows`.
 
 **Túneis** (Tarefa 4.2): `Track` gera segmentos retos com `tunnel = true` (veja `track.h`);
 `TunnelOverlaps()` tira prédios e postes de rua de perto deles. As medidas da seção (`TUNNEL_*` em
@@ -570,7 +593,8 @@ outro tipo, mesmo sorteio) e `DropPigCoin` pula moedas soltas dentro de túnel: 
 abóbada. Pontos de controle (relativos ao jogador): `(-5,5,12)`, `(3,8,20)`, `(-3,8,28)`,
 `(5,5,36)`, dentro do quadro da câmera de perseguição. E2E: `piggy`.
 
-**Texturas**: há **uma** unidade de textura (0, sampler `TextureImage0`). `LoadTextureImage()`
+**Texturas**: os objetos usam **uma** unidade de textura (0, sampler `TextureImage0`); a unidade 1 é do
+shadow map do sol (veja "Sombras e luz indireta"). `LoadTextureImage()`
 devolve o id da textura (`GL_REPEAT` em S e T, parâmetros guardados na própria textura, sem sampler
 object) e não depende mais da ordem das chamadas; os ids ficam em `g_Tex` (`main.cpp`). Quem desenha usa
 `DrawObject(nome, model, object_id, textura, uv_mode, uv_scale, tint)`, que liga a textura na unidade 0,

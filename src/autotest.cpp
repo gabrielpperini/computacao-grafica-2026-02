@@ -71,6 +71,7 @@ extern ThirdPersonCamera g_Camera;
 extern FreeCamera g_FreeCamera;
 extern bool g_KeyHeld[];
 extern float g_TunnelDimming;
+extern int g_ShadowMapSize;
 // Partículas da coleta (main.cpp).
 extern ParticleSystem g_Particles;
 extern JumpAnim g_JumpAnim;
@@ -255,6 +256,19 @@ static bool Check_showcase(std::string* why)
         return false;
     }
     return true;
+}
+
+// shadows: o mesmo arranjo do showcase; confere que o shadow map do sol foi
+// criado (framebuffer completo) e tira fotos das sombras: jogador correndo e no
+// alto do pulo (a sombra fica no chão, separada dele).
+static bool Check_shadows(std::string* why)
+{
+    if (g_ShadowMapSize <= 0)
+    {
+        *why = "shadow map do sol nao foi criado (framebuffer incompleto)";
+        return false;
+    }
+    return Check_showcase(why);
 }
 
 // powerups (Tarefa 5.2): ímã, multiplicador e tênis em fila na faixa do
@@ -2748,6 +2762,19 @@ static std::vector<AutotestScenario> BuildScenarios()
         s.steps.push_back(AutotestStep{0.1f, 0, 0, "scene"});
         s.steps.push_back(AutotestStep{0.35f, GLFW_KEY_UP, GLFW_PRESS, NULL});
         s.steps.push_back(AutotestStep{0.45f, 0, 0, "jump"});
+        scenarios.push_back(s);
+    }
+
+    // shadows: sombras do sol (shadow mapping) e luz indireta; veja Check_shadows.
+    {
+        AutotestScenario s;
+        s.name        = "shadows";
+        s.duration    = 0.9f;
+        s.final_check = Check_shadows;
+        s.setup       = SetupShowcase;
+        s.steps.push_back(AutotestStep{0.1f, 0, 0, "run"});
+        s.steps.push_back(AutotestStep{0.3f, GLFW_KEY_UP, GLFW_PRESS, NULL});
+        s.steps.push_back(AutotestStep{0.75f, 0, 0, "jump"});
         scenarios.push_back(s);
     }
 

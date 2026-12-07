@@ -340,3 +340,19 @@ baixo e para trás (`clip N P dz`; o parser de `animation.cpp` aceita a coluna o
 morto no ar, o desenho cai até o chão, e o corpo deitado nunca entra no chão. A janela de fim de jogo foi para o
 alto da tela, para a queda ficar visível embaixo dela. Novo E2E `death_animation` (bate num trem no ar).
 `CLAUDE.md` e `data/FONTES.txt` atualizados.
+
+---
+
+## 2026-12-07 — Sombras do sol e luz indireta
+
+**Ferramenta:** Claude Code (Claude Opus 5.5)
+
+**Prompt:**
+
+> precisamos melhorar a iluminacao, adicionar mais sombras e luz mais indireta tambem, ajusta isso pra mim e comita na main direto
+
+**Gerado:** shadow mapping do sol (`CreateShadowMap`, `ComputeSunShadowMatrices` e passe de profundidade em
+`main.cpp`, com `Matrix_Orthographic`/`Matrix_Camera_View`; `SunShadow` com PCF de 12 amostras no bloco
+duplicado dos shaders) e luz indireta aproximada em `BlinnPhong` (ambiente em hemisfério céu/chão,
+preenchimento do céu, oclusão de contato e na sombra); sol mais baixo, postes mais fracos; cenário E2E
+`shadows`; `CLAUDE.md` atualizado.
