@@ -9,7 +9,9 @@ O projeto é o jogo *Rail Rush* (corredor infinito sobre trilhos, `SPEC.md`), um
 core profile em C++11 (GLFW + GLAD + GLM + Dear ImGui), que carrega modelos `.obj` via tinyobjloader
 e texturas via stb_image. Estado em 2026-11-01 (fim da Tarefa 7.2 e da onda de correção da revisão
 final, `docs/prompts/final-fixlist.md`): jogo completo e polido; falta só a entrega humana (Tarefa 7.3:
-`README.md`, vídeo, metadados).
+`README.md`, vídeo, metadados). Em 2026-12-07 o branch `animacao-esqueletica` trocou o personagem de partes
+rígidas por dois personagens com **animação esquelética** (veja "Assets" e `docs/PLANO-IMPLEMENTACAO.md`,
+Tarefa 7.4); **esse branch foi verificado só no macOS** (veja "Builds e testes verificados").
 
 O enunciado completo está em `ordem-trabalho.md` (versão 2026-09-16). **Em caso de conflito entre
 este arquivo e `ordem-trabalho.md`, o enunciado prevalece** — várias regras abaixo são
@@ -132,14 +134,14 @@ mora no código e como é verificado.
 | Requisito | Estado |
 |---|---|
 | Matrizes Model/View/Projection próprias | ✅ `include/matrices.h` |
-| Malhas poligonais complexas | ✅ Tarefa 3.2: personagem articulado (original em estilo cartoon, `tools/gen_models.py` → `player.obj`, 6 partes, ~15k triângulos; antes Kenney Blocky Characters), trem de metrô (3 carros do Kenney Train Kit, ~2–2.5k triângulos cada), 6 prédios (Kenney City Kit, 2.2–3.6k), poste curvo, e malhas procedurais (`tools/gen_models.py`): barreiras, placa, moeda com aro, ímã, tênis, ficha x2, cofrinho, porco voador (até ~3.9k), túnel (módulo de abóbada e portal com moldura), rampa (estrutura metálica + tábuas) e prédios de tijolo de 2–4 andares com janelas recuadas (revisão final) |
+| Malhas poligonais complexas | ✅ Tarefa 3.2 + animação esquelética (2026-12-07): dois personagens com esqueleto de 23 juntas e pesos de pele, **Protagonist_B ("guri") e Protagonist_A ("guria")** do KayKit Mystery Monthly Series 5 (CC0, `data/kaykit/protagonists/*.glb`, ~7.8k e ~8.7k triângulos; assets de terceiros, não malha autoral), trem de metrô (3 carros do Kenney Train Kit, ~2–2.5k triângulos cada), 6 prédios (Kenney City Kit, 2.2–3.6k), poste curvo, e malhas procedurais (`tools/gen_models.py`): barreiras, placa, moeda com aro, ímã, tênis, ficha x2, cofrinho, porco voador (até ~3.9k), túnel (módulo de abóbada e portal com moldura), rampa (estrutura metálica + tábuas) e prédios de tijolo de 2–4 andares com janelas recuadas (revisão final) |
 | Interação por mouse **e** teclado | ✅ teclado: controles do jogador em `HandleKey()`; mouse: na câmera livre (Tarefa 5.1, `C`) o cursor é capturado e o movimento gira o olhar (`CursorPosCallback`). Fora da câmera livre o mouse clica nos botões da GUI do menu, da pausa e do game over (Tarefa 6.2, ImGui) |
-| Transformações geométricas controladas pelo usuário | ✅ o jogador (troca de faixa, pulo, rolamento) é transformado pela matriz de pista a partir do teclado; braços, cabeça e coxas giram em torno de ombro, pescoço e quadril e a canela em torno do joelho (hierarquia de 2 níveis com `PushMatrix`/`PopMatrix`) conforme corre, pula ou rola; o rolamento é uma cambalhota (o corpo encolhido gira 360° em torno do eixo lateral, `ROLL_*` em `main.cpp`) |
+| Transformações geométricas controladas pelo usuário | ✅ o jogador (troca de faixa, pulo, rolamento) é transformado pela matriz de pista a partir do teclado; e o corpo é **animado por esqueleto**: a hierarquia de 23 juntas (pai antes do filho) tem uma pose local T/R/S por junta (clipes da KayKit lidos em tempo de execução e misturados por nós: `Slerp`, `BlendPoses`), as matrizes globais são `global[i] = global[pai]·local[i]` e as de pele `global[i]·inverse_bind[i]` (`skeleton.cpp`, quatérnio → matriz e T·R·S próprios, sem `glm::rotate`/`scale`/`translate`), aplicadas aos vértices pelos pesos na GPU (*skinning* no vertex shader). Corrida, pulo, desvio na troca de faixa e queda do game over vêm dos clipes; o rolamento é procedural (encolhe o corpo, gira 360° em torno do eixo lateral e estica de volta, `RotateJointInModelSpace`) — veja "Assets" |
 | Duas câmeras consideravelmente distintas | ✅ (1) 3ª pessoa look-at (`ThirdPersonCamera`, `camera.cpp`), com a adaptação ao túnel do SPEC (Tarefa 4.2: dentro do túnel desce para 2.2 m e chega a 4 m do jogador, suavemente, e volta ao sair; nunca encosta no teto de 7 m); (2) câmera livre "fly" (`FreeCamera`, Tarefa 5.1): `C` alterna `PLAYING` ↔ `FREE_CAMERA` com o jogo congelado, WASD/Espaço/Shift voam a 10 m/s, o mouse gira (pitch ±89°) |
 | Instâncias (≥2 Model matrices sobre o mesmo VAO) | ✅ cada modelo é carregado uma vez e desenhado com uma `model` por ocorrência: moedas, barreiras, placas, carros de trem, prédios (6 modelos da Kenney + 3 de tijolo em ~28 posições), postes, módulos de túnel (um a cada 4 m) e portais |
 | Testes de intersecção com propósito, em `collisions.cpp` | ✅ `Game::Update()`: caixa varrida do jogador × partes dos obstáculos (`AABBIntersectsAABB`, com a varredura em `SweepAABB`/`SweepAABBAlongZ`, também em `collisions.cpp`) → game over; esfera da moeda × caixa do jogador (`SphereIntersectsAABB`) → coleta; Tarefa 4.4: rampa sob a pegada (`RampHeightUnder`/`RampHeightAt`) → o jogador sobe nela; pouso no teto do trem (`LandsOnTop`, com a base interpolada no instante em que entra na pegada do trem) → anda em cima dele (o trem só mata abaixo do teto); teto do túnel (`CeilingPenetration`, `TunnelApproachCeiling`) → a cabeça não atravessa a abóbada; Tarefa 5.2: power-up × caixa do jogador (`SphereIntersectsAABB`) → coleta, e esfera de alcance do ímã × moeda (`SphereIntersectsSphere`) → a moeda é puxada; revisão final: em pé sobre o teto (`StandsOnTop`) → o trem não mata e vira o chão da câmera, trem móvel × obstáculo à frente na faixa (`StopBehindAlongZ`) → para, e sobreposição ao longo de s no spawn (`SpanTouchesBoxAlongZ`, `PointNearBoxAlongZ`); câmera livre: esfera da câmera × chão, caixas do cenário/obstáculos/jogador e peças do túnel (`FreeCameraBlocked`, `SphereHitsTunnel`) → ela não atravessa nada e desliza ao longo do que encosta — `game.cpp` e `main.cpp` só chamam |
 | Iluminação **não-trivial** em todos os objetos | ✅ Blinn-Phong (ambiente + difuso + especular) com sol direcional + até 8 luzes pontuais (lâmpadas dos postes e do teto dos túneis, atenuação quadrática, com fade suave ao entrar/sair das 8 mais próximas — revisão final); dentro dos túneis o sol e o céu não chegam (`SkyVisibility()` no shader) e, com a câmera lá dentro, o sol cai para 20% numa rampa de 0.5 s; **Phong** (por fragmento) em todos os objetos e **Gouraud** (por vértice, `shading_mode = 1`) nas moedas; material por tipo de objeto em `MaterialFor()` (`main.cpp`); **sombras do sol** por shadow mapping (passe de profundidade com `Matrix_Orthographic`/`Matrix_Camera_View`, PCF de 12 amostras) e **luz indireta** aproximada (hemisfério céu/chão, preenchimento do céu, oclusão perto do chão e na sombra) — veja "Sombras e luz indireta" |
-| Texturas em todos os objetos, ≥3 imagens distintas | ✅ `DrawObject()` liga uma textura por objeto na unidade 0; 11 imagens (`g_Tex`): terreno, brita, madeira dos dormentes, metal dos trilhos, tijolos (portais e prédios de tijolo), pedra dos muros (`stone_wall`) e da abóbada dos túneis (`castle_wall_slates`) (Poly Haven), colormaps da Kenney (trem, prédios, poste) e o atlas procedural (personagem, barreiras, placa, moeda, power-ups, vidraças); padrões em densidade fixa por metro (nada esticado). SPEC "paredes com texturas de pedra, prédios com texturas de tijolos": muros de pedra contínuos ao lado da pista e 1 em cada 3 prédios de tijolo (revisão final, veja "Muros de pedra e prédios de tijolo") |
+| Texturas em todos os objetos, ≥3 imagens distintas | ✅ `DrawObject()` liga uma textura por objeto na unidade 0; 12 imagens (`g_Tex`): terreno, brita, madeira dos dormentes, metal dos trilhos, tijolos (portais e prédios de tijolo), pedra dos muros (`stone_wall`) e da abóbada dos túneis (`castle_wall_slates`) (Poly Haven), colormaps da Kenney (trem, prédios, poste), a textura dos personagens da KayKit (`protagonist_texture.png`, UV do glTF) e o atlas procedural (barreiras, placa, moeda, power-ups, vidraças); padrões em densidade fixa por metro (nada esticado). SPEC "paredes com texturas de pedra, prédios com texturas de tijolos": muros de pedra contínuos ao lado da pista e 1 em cada 3 prédios de tijolo (revisão final, veja "Muros de pedra e prédios de tijolo") |
 | Curva de Bézier cúbica movimentando ≥1 objeto | ✅ `include/bezier.h`, `src/bezier.cpp`; porco voador do cofrinho (`Game::pig`, Tarefa 5.3) |
 | Túneis (SPEC) | ✅ Tarefa 4.2: o gerador às vezes (1/3 de chance por reta elegível) põe um túnel de 40–80 m (múltiplo de 4 m) entre duas retas (reta, túnel, reta; nunca na largada); módulos de abóbada de pedra (vão de 10 m, 7 m de altura: trens passam em todas as faixas) e portais de tijolo como instâncias, luminárias no teto a cada 10 m como luzes pontuais; prédios e postes de rua são omitidos ao longo do túnel |
 | Pista com trechos curvos (SPEC) | ✅ Tarefa 4.1: o gerador de `track.cpp` alterna reta (60–150 m; a da largada ≥ 100 m) e curva (raio 40 m, 45°–90°, para os dois lados); jogador, câmera, obstáculos, moedas, chão/trilhos/dormentes, prédios e postes seguem `FrameAt(s)`; trens (e rampas) só em retas — no spawn, o que cairia numa curva vira placa |
@@ -180,6 +182,13 @@ bugs corrigidos nesse teste: o `-L` da GLFW do Homebrew no ARM é `/opt/homebrew
 viewport inicial vem de `glfwGetFramebufferSize` (no Retina o framebuffer de 800x600 tem 1600x1200; antes a
 cena ocupava só 1/4 da janela). MSVC (`lib-vc2022/`) não foi testado.
 Apt/winget/CMake exigidos estão em `COMPILACAO.md`.
+
+**Branch `animacao-esqueletica` (2026-12-07, só macOS):** `make -f Makefile.macOS` compila sem warnings do nosso
+código (só os preexistentes de `dejavufont.h` e `glad.c`), `logic_tests` OK (alvo CMake) e o E2E completo com
+`E2E_BIN_DIR=bin/macOS` passou **43/43** (`perf_heavy` 11.08 ms médio, 90 fps, no build `-g`, Apple Silicon;
+limite de 16 ms; antes da animação esquelética ~10.1–10.2 ms no mesmo Mac). **Windows (MinGW, Debug e Release) e
+Linux não foram testados com este branch:** a dupla precisa rodar de novo `logic_tests` e `bash tests/run_e2e.sh`
+antes de juntar na `main`.
 
 **Resto do laboratório anterior, sem efeito:** `src/buildtriangles.cpp` não é compilado por
 nenhum build. (As variáveis `g_AngleX/Y/Z`, `g_ForearmAngle*` e `g_TorsoPosition*` e as teclas
@@ -282,7 +291,7 @@ no jogador, Enter inicia sem pular, P e ESC saem da câmera livre direto para a 
 e que obstáculos, moedas, power-ups, partículas e segmentos da pista ficam em contagens limitadas; leva ~30 s,
 dentro do timeout de 60 s do `run_e2e.sh`); da Tarefa 7.1b, `gui_small_window` (o hook redimensiona a
 janela para 640x400 com a tela "Controles" — "Voltar" inteiro, sem "Jogar"/"Sair" — e para 480x270 no menu: "Jogar" clicável),
-`death_animation` (o hook põe um trem à frente e pula ~0.15 s antes de bater: morre no ar; fotos da queda com a janela de fim de jogo no alto; confere a morte no ar e o relógio da queda), `lane_dodge` (congela as trocas de faixa em 4 momentos — começo do desvio, desvio completo, voltando à corrida e desvio completo para o outro lado — e fotografa de frente; confere a inclinação em cada foto), `jump_animation` (congela o pulo em 6 momentos — decolagem, subida, topo sobre uma barreira baixa posta pelo hook, descida, perto do chão e amortecimento — e fotografa de lado; confere as fases do voo crescendo, o pouso e que o jogador não morre), `run_animation` (congela a corrida em 4 momentos do ciclo e fotografa de lado; confere que todas as fotos são com o jogador no chão e que ele andou entre elas), `roll_animation` (congela a cambalhota em 5 momentos com a câmera livre e fotografa de lado; na 3ª foto, de frente, ela passa sob uma barreira alta posta pelo hook; confere que as fotos caem dentro do rolamento, com a fase avançando, e que o jogador não morre), `player_model` (câmera livre de frente, 3/4, lado e costas — de cima e na altura da cabeça — do personagem; uma foto por pose), `visual_audit` (câmera livre posta pelo hook com `g_FreeCamera.StartAt()` em 18 poses rasantes —
+`character_select` (animação esquelética: menu → botão "Personagem: Guri" vira a guria → "Jogar" → P → "Menu" → "Personagem: Guria" volta ao guri → "Jogar"; o hook sujou antes o estado de animação — pulo no ar, inclinação do desvio, fase da passada, relógio da queda — e confere que cada troca o zera; fotos do menu com a vitrine do personagem e da corrida de cada um), `death_animation` (o hook põe um trem à frente e pula ~0.15 s antes de bater: morre no ar; fotos da queda com a janela de fim de jogo no alto; confere a morte no ar e o relógio da queda), `lane_dodge` (congela as trocas de faixa em 4 momentos — começo do desvio, desvio completo, voltando à corrida e desvio completo para o outro lado — e fotografa de frente; confere a inclinação em cada foto), `jump_animation` (congela o pulo em 6 momentos — decolagem, subida, topo sobre uma barreira baixa posta pelo hook, descida, perto do chão e amortecimento — e fotografa de lado; confere as fases do voo crescendo, o pouso e que o jogador não morre), `run_animation` (congela a corrida em 4 momentos do ciclo e fotografa de lado; confere que todas as fotos são com o jogador no chão e que ele andou entre elas), `roll_animation` (congela a cambalhota em 5 momentos com a câmera livre e fotografa de lado; na 3ª foto, de frente, ela passa sob uma barreira alta posta pelo hook; confere que as fotos caem dentro do rolamento, com a fase avançando, e que o jogador não morre), `player_model` (câmera livre de frente, 3/4, lado e costas — de cima e na altura da cabeça — do personagem; uma foto por pose), `visual_audit` (câmera livre posta pelo hook com `g_FreeCamera.StartAt()` em 18 poses rasantes —
 trilhos, borda do leito, rampa, barreira, teto do trem, portal, chão e parede do túnel, prédios e
 terreno numa curva, portal de saída e, da revisão final, topo e ponta do muro de pedra, fachada de
 tijolo, vão muro/prédio e abóbada de pedra —, levando `g_Game.player.s` junto; uma foto por pose para inspeção)
@@ -302,11 +311,17 @@ numa cópia de `g_Game.track` em `BuildScenarios()` quando os tempos dependem do
 
 ### Ao adicionar um novo arquivo `.cpp`
 
-É preciso registrá-lo em **dois** lugares independentes:
+É preciso registrá-lo em **dois** lugares independentes (três se for módulo sem GL):
 
 1. a lista `SOURCES` no topo de `CMakeLists.txt` (o CMake aborta com `FATAL_ERROR` se um arquivo
    listado não existir);
-2. a linha do `g++` em `Makefile.macOS` (ela lista os fontes explicitamente).
+2. a linha do `g++` em `Makefile.macOS` (ela lista os fontes explicitamente);
+3. se for lógica sem GL testada em `tests/logic_tests.cpp`, o alvo `logic_tests` do `CMakeLists.txt`
+   (hoje também com `skeleton.cpp`, `cgltf.cpp`, `gltf_character.cpp` e `player_pose.cpp`).
+
+Includes novos entram nos dois builds (`third_party/cgltf` já está no `main` e no `logic_tests` do CMake e
+no `-I` do `Makefile.macOS`). `include/matrices.h` define funções não-`inline` no header: **só `main.cpp` pode
+incluí-lo**; os módulos de animação montam as matrizes com funções próprias (`skeleton.cpp`).
 
 `Makefile.macOS` já lista `src/correcao.cpp` (onde `Correcao_KeyCallback()` está definida).
 Os fontes do Dear ImGui (`third_party/imgui/`) ficam numa lista separada, `IMGUI_SOURCES`, só do
@@ -329,7 +344,11 @@ executável `main` (não do `logic_tests`); no `Makefile.macOS` estão na mesma 
 | `src/camera.cpp` | câmera em 3ª pessoa e câmera livre | não |
 | `src/scenery.cpp` | prédios (Kenney e de tijolo), postes, luzes (escolha + fade), túneis visíveis, faixas de chão/trilhos/muros de pedra | não |
 | `src/particles.cpp` | pool de partículas (extra obrigatório) | não |
-| `src/animation.cpp` | animações por quadros-chave (`RunCycle`: lê `data/kaykit/run_cycle.txt`, `jump_air.txt`, `jump_land.txt`, `dodge_left.txt`, `dodge_right.txt`, `death.txt` e interpola; `JumpAnim`: fase do voo e pouso; `LaneAnim`: inclinação da troca de faixa) | não |
+| `src/skeleton.cpp` | matemática do esqueleto: `Slerp`, quatérnio → matriz, T·R·S, `SampleClip`, `BlendPoses`/`BlendJoints`, matrizes globais e de pele, `RotateJointInModelSpace` (tudo implementado por nós; GLM só como tipo) | não |
+| `src/cgltf.cpp`, `third_party/cgltf/cgltf.h` | *wrapper* da biblioteca header-only cgltf v1.15 (MIT, leitor de glTF/GLB) | não |
+| `src/gltf_character.cpp` | `LoadSkinnedCharacter` (malha com pesos de pele + esqueleto, pai antes do filho) e `LoadClips` (clipes por nome ligados às juntas por nome; a translação da raiz é descartada) | não |
+| `src/player_pose.cpp` | pose do jogador por esqueleto: escolhe e mistura os clipes da KayKit (corrida, pulo, pouso, desvio, morte), monta a cambalhota procedural e acha o `lift` que mantém os pés no chão; `PLAYER_DRAW_HEIGHT`, `PlayerDrawCenterZ`, `PlayerModelScale` | não |
+| `src/animation.cpp` | estado das animações do jogador: `JumpAnim` (fase do voo e pouso) e `LaneAnim` (inclinação da troca de faixa) | não |
 | `src/main.cpp` | janela, shaders, texturas, VAOs, desenho, callbacks, GUI (ImGui) | sim |
 | `src/autotest.cpp` | harness E2E (`--autotest`) | sim |
 | `src/shader_vertex.glsl`, `src/shader_fragment.glsl` | Blinn-Phong (Phong e Gouraud), UV, névoa | sim |
@@ -341,13 +360,13 @@ GPU); detalhes em "Build e execução" e em `COMPILACAO.md`.
 lógica sem OpenGL fica em módulos testados por `tests/logic_tests.cpp`: `track.cpp` (pista e
 referencial `FrameAt(s)`), `game.cpp` (estado, jogador, regras, spawn de obstáculos/moedas por
 chunks, colisões, pontuação; global `g_Game` em `main.cpp`), `collisions.cpp` (todos os testes
-de intersecção), `bezier.cpp` (Bézier cúbica), `particles.cpp` (pool de partículas), `animation.cpp` (ciclo de corrida),
+de intersecção), `bezier.cpp` (Bézier cúbica), `particles.cpp` (pool de partículas), `animation.cpp` (fase do pulo e inclinação do desvio), `skeleton.cpp`/`gltf_character.cpp`/`player_pose.cpp` (animação esquelética),
 `camera.cpp` (`ThirdPersonCamera`: pose look-at suavizada no referencial da pista) e
 `scenery.cpp` (faixas de chão/dormentes/trilhos, prédios, postes e peças/lâmpadas dos túneis do
 trecho visível `[s-20, s+150]`, sem prédios/postes junto aos túneis; as faixas começam na grade de 1 m em s para o chão facetado das curvas não
 "deslizar" entre quadros). Os demais
 `.cpp` são bibliotecas de apoio: `textrendering.cpp` (texto de depuração da tecla H via `include/dejavufont.h`),
-`tiny_obj_loader.cpp`, `stb_image.cpp` e `glad.c` são apenas *wrappers* de header-only libs,
+`tiny_obj_loader.cpp`, `stb_image.cpp`, `cgltf.cpp` e `glad.c` são apenas *wrappers* de header-only libs,
 `autotest.cpp` é o harness E2E e `correcao.cpp` é infraestrutura de correção automatizada.
 
 **Faixas dinâmicas:** chão, dormentes e trilhos não são OBJ: `DynamicStripMesh` (em `main.cpp`)
@@ -387,24 +406,45 @@ várias vezes com `model` diferente entre as chamadas — o VAO é reaproveitado
 A AABB em `SceneObject.bbox_min/bbox_max` está em coordenadas de modelo e é a base natural para
 os testes de colisão.
 
+**Personagem com esqueleto** (animação esquelética, 2026-12-07; não passa por `g_VirtualScene` nem por OBJ):
+
+```
+LoadSkinnedCharacter("../../data/kaykit/protagonists/Protagonist_B.glb")   // cgltf: malha + pesos + esqueleto
+LoadPlayerClips("../../data", skeleton, &clips)                            // 7 clipes dos .glb de character-animations/
+  → LoadPlayerCharacter()   // main.cpp: VAO próprio (GL_STATIC_DRAW) em g_Characters[2]
+  → ComputePlayerFrame()    // UMA vez por quadro, antes do passe de sombra: ComputePlayerPose → GlobalMatrices
+                            //   → SkinMatrices → g_PlayerSkin (+ g_PlayerModel, a matriz de modelo do jogador)
+  → DrawPlayer()            // envia bone_matrices e skinned = 1, glDrawElements, volta skinned = 0
+```
+
+`g_Characters[0]` = Protagonist_B ("guri", padrão, `PLAYER_CHARACTER_GURI`), `g_Characters[1]` = Protagonist_A
+("guria"); cada um tem a sua malha, o seu esqueleto (mesmos nomes, ordem própria de juntas) e os seus clipes
+ligados a ele. O esqueleto tem 23 juntas (`MAX_BONES` = 32). `DrawPlayer()` roda nos dois passes (cor e sombra
+do sol) com a mesma pose, então a sombra do jogador é animada.
+
 ### Contrato C++ ↔ GLSL
 
 Três pontos precisam ser mantidos em sincronia manualmente:
 
 - **Atributos de vértice**: `location 0` = posição (`vec4`), `1` = normal (`vec4`), `2` = texcoords
   (`vec2`). Definidos em `BuildTrianglesAndAddToVirtualScene()` e declarados em
-  `shader_vertex.glsl`. Os VBOs de normal e textura só são criados se o OBJ tiver esses dados.
+  `shader_vertex.glsl`. Os VBOs de normal e textura só são criados se o OBJ tiver esses dados. Só o
+  VAO do personagem (`LoadPlayerCharacter()`) tem também `location 3` = `bone_ids` (`uvec4`, inteiros:
+  `glVertexAttribIPointer` com `GL_UNSIGNED_BYTE`) e `4` = `bone_weights` (`vec4`); os demais VAOs não os
+  ligam e o shader só os lê com `skinned != 0`.
 - **Uniforms**: `model`, `view`, `projection`, `camera_position` (posição da câmera no mundo, nos dois
   shaders; revisão final), `object_id`, `uv_mode`, `uv_scale`, `bbox_min`, `bbox_max` e os de
   iluminação (`sun_direction`, `sun_color`, `ambient_color`, `num_point_lights`, `point_light_position[8]`,
   `point_light_color[8]`, `shading_mode`, `material_kd_tint`, `material_ks`, `material_q`, `material_emissive`,
   e dos túneis: `num_tunnels`, `tunnel_start[4]`, `tunnel_forward[4]`, `tunnel_shape`; da névoa:
   `fog_color`, `fog_params`; das sombras e da luz indireta: `ambient_ground_color`, `sky_fill_color`,
-  `shadow_matrix`, `shadow_params`, `shadow_pass`, sampler `shadow_map` na unidade 1) têm seus
+  `shadow_matrix`, `shadow_params`, `shadow_pass`, sampler `shadow_map` na unidade 1; do *skinning*:
+  `skinned` (0/1) e `bone_matrices[MAX_BONES]`) têm seus
   locations cacheados nos globais `g_*_uniform` em `LoadShadersFromFiles()`. Um uniform novo
   precisa ser declarado no shader, ter o global criado e o `glGetUniformLocation()` adicionado ali.
-- **Tamanhos dos arrays**: `MAX_POINT_LIGHTS` (`scenery.h`) e `MAX_TUNNELS` (= `MAX_SHADER_TUNNELS`,
-  `main.cpp`) **não** são definidos nos shaders: `LoadShader()` insere os `#define` logo depois do
+- **Tamanhos dos arrays**: `MAX_POINT_LIGHTS` (`scenery.h`), `MAX_TUNNELS` (= `MAX_SHADER_TUNNELS`,
+  `main.cpp`) e `MAX_BONES` (`main.cpp`, 32: `bone_matrices[MAX_BONES]`; o carregamento aborta se o esqueleto
+  passar disso) **não** são definidos nos shaders: `LoadShader()` insere os `#define` logo depois do
   `#version` (com `#line 2`, para os números de linha dos erros baterem com o arquivo). Uma fonte só.
 - **IDs de objeto e modos de UV**: as constantes `const int` (`PLAYER`, `GROUND`, ..., `LAMP_POLE`, `SLEEPER`,
   `WALL` (muros de pedra e paredes dos prédios de tijolo) e
@@ -501,9 +541,12 @@ modelos procedurais já são feitos nessas medidas; o trem são 3 carros em fila
 nervuras do teto, que passavam 0.2 m da caixa, são achatadas ao carregar o OBJ (`LoadObjToScene(..., max_y)`,
 Tarefa 7.1b) e viram uma placa de ~1 cm). Mudou uma medida? Mude só `OBSTACLE_SIZE` (e, se for um modelo procedural,
 `tools/gen_models.py`). A colisão usa a caixa varrida do jogador (antes ∪ depois do passo, `SweepAABB`) e a do obstáculo que andou (`SweepAABBAlongZ`) contra
-tunneling. A caixa do jogador (`PLAYER_HALF_WIDTH` 0.4 × `PLAYER_HALF_DEPTH` 0.27, Tarefa 7.1a) casa com o modelo
-(~0.53 m de profundidade; tronco 0.53 m de largura e 1.07 m com os braços): numa raspada lateral o braço pode
-entrar ~13 cm na parede de um trem antes do game over. As cabines do trem têm escala lateral própria
+tunneling. A caixa do jogador (`PLAYER_HALF_WIDTH` 0.42 × `PLAYER_HALF_DEPTH` 0.45, altura `PLAYER_HEIGHT` 1.8 m) vem da
+animação esquelética: os Protagonists são desenhados com `PLAYER_DRAW_HEIGHT` = 1.26 m (menores que a caixa de
+colisão) e as meias-medidas são as do tronco, da cabeça com o boné e da mochila do guri correndo e desviando
+(`Test_PlayerFitsCollisionBox`: |x| 0.413 m, z ±0.449 m), arredondadas para cima em 1 cm. A caixa ficou mais
+funda que a antiga (0.27 → 0.45): **a morte de frente acontece mais cedo** que antes. Braços e pernas balançando
+ficam de fora dela (veja "Limitações conhecidas"). As cabines do trem têm escala lateral própria
 (`DrawObstacle`) para os retrovisores não saírem da caixa de 2.2 m. O passo que vira `GAME_OVER` encerra o
 `Update` antes de coletar e pontuar. `spawn_enabled = false` desliga a geração (testes de física).
 
@@ -613,42 +656,43 @@ envia os uniforms (o `tint` multiplica o Kd do material: tons dos prédios) e ch
   metros, base em y = 0, frente para +Z, objetos nomeados, normais e UV em todos os vértices,
   triângulos anti-horários (o script corrige pela normal). Obstáculos têm exatamente as medidas de
   `OBSTACLE_SIZE`.
-- Personagem: `data/procedural/player.obj` (`model_player()` em `tools/gen_models.py`, original, estilo
-  cartoon, textura `atlas.png`; substituiu o Kenney Blocky Characters em 2026-12-05), partes `torso`, `head`,
-  `arm-left`/`arm-right` (braços), `forearm-left`/`forearm-right` (antebraços, filhos dos braços),
-  `leg-left`/`leg-right` (coxas) e `shin-left`/`shin-right` (canelas, filhas das coxas); `DrawPlayer()` gira
-  cada parte em torno do topo da AABB dela (ombro, cotovelo, quadril, joelho; a cabeça, em torno da base; o
-  tronco, em torno do quadril), com R = Rz·Ry·Rx (`RotateAbout`). **Corrida**: ciclo de quadros-chave
-  extraído da animação "Running_A" da KayKit Character Animations (CC0) por `tools/extract_run_cycle.py`
-  (lê o `.glb` com a biblioteca padrão, converte cada osso numa rotação relativa à parte-mãe — membros pela
-  direção do osso, tronco/cabeça pela rotação em relação ao repouso —, fecha os braços em `ARM_CLOSE` para o
-  nosso tronco estreito e grava `data/kaykit/run_cycle.txt`, 32 quadros); `RunCycle` (`animation.cpp`, sem
-  GL) carrega a tabela no início e interpola pelo caminho angular mais curto; a fase é `g_RunPhase / 2π`
-  voltas (`g_RunPhase` acumula `RUN_CYCLE_PER_METER·speed·dt`) e o quadril sobe e desce junto. O jogo não usa
-  animação esquelética (sem glTF nem skinning em C++). **Pulo**: trechos de "Jump_Start", "Jump_Idle" e
-  "Jump_Land" (mesmo `.glb`, mesmo script) viram `data/kaykit/jump_air.txt` (voo, 32 quadros) e `jump_land.txt`
-  (amortecimento, 12 quadros), lidos como trechos não cíclicos (`RunCycle::SampleClamped`). O voo é amostrado pela
-  fase u = (v0 − vy)/(2·v0) (`JumpAirPhase`: 0 na decolagem, 0.5 no topo, 1 de volta à altura; serve para o pulo
+- Personagem (animação esquelética, 2026-12-07): **assets de terceiros, CC0**, não mais malha autoral —
+  `data/kaykit/protagonists/Protagonist_B.glb` ("guri", índice 0, padrão) e `Protagonist_A.glb` ("guria",
+  índice 1) do KayKit Mystery Monthly Series 5 (Kay Lousberg) + `protagonist_texture.png` + `License.txt`, e os
+  clipes de `data/kaykit/character-animations/` (KayKit Character Animations 1.1: `Rig_Medium_MovementBasic.glb`,
+  `_MovementAdvanced.glb`, `_General.glb`), todos **sem modificação** (fontes em `data/FONTES.txt`). A
+  escolha é no menu (botão "Personagem: Guri/Guria", veja "GUI"); o esqueleto tem 23 juntas e os dois têm os
+  mesmos nomes. Os `.glb` são lidos **em tempo de execução** por `gltf_character.cpp` (cgltf, `third_party/cgltf`,
+  MIT) e a pose é montada **por código nosso** a cada quadro (`player_pose.cpp` + `skeleton.cpp`); a translação da
+  raiz dos clipes é descartada (o corpo anda pela pista, não pelo clipe) e o *skinning* é feito no vertex shader
+  (`skinned`, `bone_matrices`, veja "Contrato C++ ↔ GLSL"; vale também no passe de sombra). A pose é calculada
+  **uma vez por quadro** (`ComputePlayerFrame()`, antes do passe de sombra). Tamanho: os dois são desenhados
+  com `PLAYER_DRAW_HEIGHT` = 1.26 m (`PlayerModelScale`; a caixa de colisão continua com 1.8 m), centrados em
+  z por personagem (`PlayerDrawCenterZ`: 0.16 guri, 0.34 guria, unidades do modelo). O modelo olha para +Z, por
+  isso `PLAYER_MODEL_YAW = π`; o UV do glTF tem a origem no alto (o v é invertido ao montar o VAO).
+  **Corrida**: "Running_A" 0–0.8 s = uma volta da fase `g_RunPhase / 2π` (`g_RunPhase` acumula
+  `RUN_CYCLE_PER_METER·speed·dt`); no MENU ela anda com `PLAYER_START_SPEED` (corre no lugar). **Pulo**:
+  "Jump_Start", "Jump_Idle" e "Jump_Land" em trechos (`JUMP_AIR_*`, misturados nas emendas) amostrados pela fase
+  u = (v0 − vy)/(2·v0) (`JumpAirPhase`: 0 na decolagem, 0.5 no topo, 1 de volta à altura; serve para o pulo
   do tênis e para quem cai de um teto, que começa em 0.5), com avanço limitado a `JUMP_PHASE_MAX_RATE` (o teto do
   túnel e o rolamento no ar não fazem a pose saltar); o pouso toca por `JUMP_LAND_TIME` (0.25 s). `JumpAnim`
-  (`g_JumpAnim`, avançado só em PLAYING) guarda decolagem/pouso. No ar e no pouso, o pé mais baixo da pose fica
-  na base da caixa de colisão (cinemática direta das coxas/canelas em `DrawPlayer`); as trocas corrida → voo →
-  pouso → corrida são misturas curtas (`JUMP_*_BLEND`, `MixAngles`). **Troca de faixa**: "Dodge_Left"/"Dodge_Right"
-  (`Rig_Medium_MovementAdvanced.glb`, 0–0.2 s: agacha, inclina e tomba para o lado) viram `dodge_left.txt`/
-  `dodge_right.txt`; `LaneAnim` (`g_LaneAnim`) leva a inclinação a ±1 enquanto o jogador anda para a faixa alvo e
-  de volta a 0 depois, a no máximo `LANE_LEAN_RATE` (10/s; trocar de lado no meio passa por 0); o clipe do lado é
-  amostrado em |inclinação| e misturado com a corrida por ela (pé mais baixo no chão). O modelo é girado 180°, então
-  x menor na pista = esquerda do personagem = `Dodge_Left`. No ar e no pouso só o tronco e a cabeça tombam.
-  **Game over**: "Death_A" (`Rig_Medium_General.glb`, 0–0.6 s: é jogado para trás e cai de costas) vira `death.txt`,
-  com uma coluna a mais por quadro (cabeçalho `clip N P dz`: deslocamento do quadril para baixo e para trás, usado no
-  desenho: o corpo cai de verdade). `g_DeathTime` conta só em GAME_OVER; nos primeiros `DEATH_BLEND_TIME` s sai da
-  pose em que estava (cambalhota inclusive); morto no ar, o desenho cai até `Game::GroundHeight()` com a gravidade
-  (a lógica continua congelada); o corpo deitado nunca entra no chão (cantos das AABBs das partes). A janela de fim
-  de jogo fica no alto da tela (`GuiBeginCentered(..., top_margin)`) para a queda aparecer embaixo dela. Rolando, faz uma
-  cambalhota: encolhe (`TUCK_POSE`), gira 360° para a frente e estica de volta ao longo de `ROLL_DURATION`,
-  em torno do centro da "bola" a `ROLL_RADIUS` (0.54 m) do chão, sem mudar de tamanho: a pose encolhida
-  cabe num círculo de ~0.54 m (calculado sobre os vértices), então a bola passa sob a barreira alta (vão de
-  1.1 m). Só desenho: a colisão segue a caixa de `PLAYER_ROLL_HEIGHT`. O modelo olha para +Z, por isso `PLAYER_MODEL_YAW = π`.
+  (`g_JumpAnim`, avançado só em PLAYING) guarda decolagem/pouso. No ar, no pouso e no desvio o `lift` do corpo é
+  calculado dos vértices dos pés (osso `foot.*`/`toes.*`, skinning na CPU: o pé mais baixo fica no chão); as trocas
+  corrida → voo → pouso → corrida são misturas curtas (`JUMP_*_BLEND`, `BlendPoses`). **Troca de faixa**:
+  "Dodge_Left"/"Dodge_Right" (0–0.2 s) amostrados em |inclinação| e misturados com a corrida; `LaneAnim`
+  (`g_LaneAnim`) leva a inclinação a ±1 enquanto o jogador anda para a faixa alvo e de volta a 0 depois, a no máximo
+  `LANE_LEAN_RATE` (10/s; trocar de lado no meio passa por 0). O modelo é girado 180°, então x menor na pista =
+  esquerda do personagem = `Dodge_Left`. **Game over**: "Death_A" (0–0.6 s, `DEATH_DURATION`) cai de costas;
+  `g_DeathTime` conta só em GAME_OVER; nos primeiros `DEATH_BLEND_TIME` s sai da pose em que estava (cambalhota
+  inclusive: o giro volta a 0 pelo caminho curto e o vértice mais baixo já girado vai ao chão, então o corpo nunca
+  afunda — `Test_FeetNotBelowGround`); morto no ar, o desenho cai até `Game::GroundHeight()` com a gravidade (a
+  lógica continua congelada). A janela de fim de jogo fica no alto da tela (`GuiBeginCentered(..., top_margin)`)
+  para a queda aparecer embaixo dela. **Rolamento = cambalhota procedural** (sem clipe): encolhe (pose `Jump_Start`
+  em `TUCK_CLIP_TIME` + giros extras de coxas, joelhos, braços e cabeça com `RotateJointInModelSpace`), gira 360°
+  para a frente em torno do eixo X do modelo e estica de volta ao longo de `ROLL_DURATION` (fases `ROLL_TUCK_*`,
+  `ROLL_SPIN_*`), em torno do centro da "bola". Só desenho: a colisão segue a caixa de `PLAYER_ROLL_HEIGHT`;
+  `Test_RollBallRadius`: a bola do guri cabe em 0.533 m (topo 1.066 m) e passa sob a barreira alta (vão de 1.1 m);
+  a da guria tem 0.587 m (topo 1.117 m, encosta ~2 cm na viga só visualmente).
 - Postes: `light-curved` com a cabeça em `LAMP_MODEL_HEAD` (coordenadas do modelo);
   `LampHeadPosition()` dá o centro da cabeça no mundo, usado **tanto** para a luz pontual quanto
   para o bloco emissivo `LAMP`.
@@ -714,7 +758,8 @@ pontos/moedas/distância e os tempos dos power-ups ativos fica sempre visível);
 câmera livre (jogo congelado; com ela ativa: mouse olha, `W`/`A`/`S`/`D` movem, `Espaço` sobe,
 `Shift` desce, `C` volta ao jogo, `P`/`ESC` sai dela direto para a pausa); `R` recarrega shaders.
 Fora da câmera livre o mouse só clica nos botões da GUI. Todo atalho precisa acabar documentado
-no manual dentro do `README.md`.
+no manual dentro do `README.md` — **inclusive o botão "Personagem: Guri/Guria" do menu** (a dupla precisa citá-lo
+no manual do `README.md`; a IA não escreve o README).
 
 **GUI (Tarefa 6.2, Dear ImGui v1.92.9b em `third_party/imgui/`, licença MIT, cada arquivo com
 `// FONTE:` no topo).** Tudo em `main.cpp`: `Gui_Init()` (chamado depois dos `glfwSet*Callback`,
@@ -724,7 +769,7 @@ chama primeiro, então o `KeyCallback` com o `Correcao_KeyCallback` segue valend
 com botões laranja) e `Gui_Frame()` (a cada quadro, depois da cena 3D: escala estilo e fonte pela
 altura da janela, 600 px = 1x, entre 0.5x e 2x — abaixo de 300 px as janelas centralizadas ganham rolagem e
 nunca passam da tela (Tarefa 7.1b), e desenha conforme `g_Game.mode`: `MENU` → título "RAIL
-RUSH", "Jogar", "Controles" (troca o menu por uma tela só com a lista e "Voltar"; `Esc` também volta — assim "Sair" nunca fica logo abaixo da lista), "Sair"; `PLAYING` → HUD
+RUSH", "Jogar", **"Personagem: Guri" / "Personagem: Guria"** (o rótulo é o personagem atual; o clique troca para o outro, `SelectPlayerCharacter()`, e zera o estado de animação), "Controles" (troca o menu por uma tela só com a lista e "Voltar"; `Esc` também volta — assim "Sair" nunca fica logo abaixo da lista), "Sair"; o menu principal é uma janela **ancorada à esquerda** (`GuiBeginLeft()`, sem escurecer a cena) e a câmera do MENU é a **vitrine** (`MenuShowcasePose()`: à frente do jogador, olhando de volta para ele, que fica no terço direito da tela correndo no lugar; só no MENU: a 3ª pessoa e a câmera livre não mudam); `PLAYING` → HUD
 transparente no canto superior esquerdo; `PAUSED` → HUD + "Continuar", "Reiniciar", "Menu";
 `FREE_CAMERA` → aviso no topo; `GAME_OVER` → pontos, moedas, distância, "Jogar de novo", "Menu", numa janela no alto da tela).
 A cena continua sendo desenhada atrás (escurecida) e congelada. O jogo abre em `MENU` (`main()`
@@ -770,6 +815,7 @@ Lista final de atalhos, para a dupla escrever o manual do `README.md` (a IA não
 | `H` | liga / desliga o texto de depuração (velocidade, faixa, FPS); começa desligado |
 | `R` | recarrega os shaders do disco (`src/shader_*.glsl`) sem recompilar |
 | mouse | clica nos botões do menu, da pausa e do game over |
+| mouse: botão "Personagem: Guri/Guria" (menu) | escolhe o personagem (guri = Protagonist_B, guria = Protagonist_A); vale para a próxima corrida e já aparece correndo na vitrine do menu. **A dupla precisa incluir esse botão no manual do `README.md`** |
 | (trocar de janela / minimizar) | pausa a corrida (continua pausada ao voltar) |
 
 HUD (pontos, moedas, distância, tempos dos power-ups) sempre visível durante a corrida. Power-ups:
@@ -781,8 +827,20 @@ em Bézier solta moedas), 10 s cada, renovam ao pegar de novo.
 - O cenário (prédios, postes, túneis, trilhos) só existe em ≈ −20…+150 m ao redor do jogador: voar
   longe com a câmera livre mostra só o chão até o horizonte e a névoa.
 - O tênis permite pular por cima das placas (apogeu ~4.5 m), por desenho.
-- Na raspada lateral num trem o braço do personagem pode entrar ~13 cm na parede antes do game over
-  (a caixa de colisão segue o tronco, não os braços).
+- Braços e pernas balançando (e, na guria, o coque do cabelo) saem da caixa de colisão: ela segue o tronco, a
+  cabeça com o boné e a mochila (0.42 × 0.45 m), então numa raspada lateral o braço pode entrar na parede de um
+  trem antes do game over. O coque da guria passa ~0.245 m atrás da caixa (`PlayerDrawCenterZ` põe a frente da
+  cabeça dentro dela).
+- A caixa de colisão do jogador ficou mais funda (0.27 → 0.45 m de meia-profundidade): a morte de frente
+  contra trens e barreiras acontece mais cedo que antes da animação esquelética.
+- Rolamento da guria: a bola da cambalhota tem 0.587 m (topo 1.117 m) e encosta ~2 cm na viga da barreira alta
+  (vão de 1.1 m) só visualmente; a colisão segue a caixa de `PLAYER_ROLL_HEIGHT`. A do guri cabe (0.533 m).
+- Game over: a pose de queda (vários vértices varridos por quadro, para o corpo não afundar) custa ~3.6 ms por
+  quadro no build `-g` enquanto a tela de fim de jogo aparece; fora do `perf_heavy`, sem efeito na jogabilidade.
+- Janelas muito estreitas e altas podem fazer o painel do menu (à esquerda) e o personagem da vitrine (no terço
+  direito) se sobreporem.
+- Esta etapa (animação esquelética) foi verificada **só no macOS**; Windows (MinGW) e Linux precisam ser
+  conferidos de novo pela dupla (`logic_tests` e `bash tests/run_e2e.sh`).
 - O build padrão do CMake é Debug (~140 fps no cenário mais pesado numa GTX 1070); para a
   apresentação use `-DCMAKE_BUILD_TYPE=Release` (~580–650 fps).
 - Só as 8 luzes pontuais mais próximas iluminam; a 8ª costuma ficar com peso perto de 0 (fade da
@@ -800,6 +858,9 @@ em Bézier solta moedas), 10 s cada, renovam ao pegar de novo.
 
 - `include/glm/`, `include/glad/`, `include/GLFW/`, `include/KHR/`, `include/stb_image.h`,
   `include/tiny_obj_loader.h`, `include/dejavufont.h` — dependências vendorizadas.
+- `third_party/cgltf/` — cgltf v1.15 (MIT) vendorizado; só a 1ª linha, com o `// FONTE:`, foi acrescentada.
+- `data/kaykit/` — modelos, animações, textura e licenças da KayKit (CC0) sem modificação (os `.glb` são lidos
+  como estão; para trocar, substitua pelo mesmo pacote e ajuste `data/FONTES.txt`).
 - `lib-*/` — binários pré-compilados da GLFW por toolchain.
 - `third_party/imgui/` — Dear ImGui v1.92.9b vendorizado sem alterações (só o comentário
   `// FONTE:` na 1ª linha de cada arquivo). Para atualizar, troque todos os arquivos pela mesma

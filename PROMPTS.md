@@ -446,3 +446,17 @@ Rodada de correção (decisão do controlador, em `docs/prompts/animacao-esquele
 à esquerda, câmera "vitrine" à frente do jogador no MENU e personagem correndo no lugar; E2E sujando o estado
 de animação antes da troca. **Gerado:** `src/main.cpp` (`MenuShowcasePose`, `GuiBeginLeft`, passada no MENU),
 `src/autotest.cpp` (`Hook_CharacterSelect`).
+
+## 2026-12-07 — Animação esquelética, Tarefa 6: documentação e verificação final
+
+**Ferramenta:** Claude Code (Claude Sonnet 5.5), subagente por tarefa
+
+**Prompt:** brief da Tarefa 6 do plano `animacao-esqueletica` (atualizar `CLAUDE.md` e o plano para a animação
+esquelética dos Protagonists e rodar a verificação final) e as decisões do coordenador (verificação só no macOS,
+sem push nem PR, fatos e limitações a documentar, menções obsoletas a remover), copiados em
+`docs/prompts/animacao-esqueletica-task-6.md`.
+
+**Gerado:** `CLAUDE.md` (requisitos, mapa de módulos, pipeline do personagem com esqueleto, contrato C++ ↔ GLSL
+com as locations 3/4, `skinned`, `bone_matrices` e `MAX_BONES`, caixa de colisão, assets, GUI, controles, cenário
+`character_select`, limitações, áreas não editadas), `docs/PLANO-IMPLEMENTACAO.md` (Tarefa 7.4). Não toca em
+`README.md` nem em `SPEC.md`.

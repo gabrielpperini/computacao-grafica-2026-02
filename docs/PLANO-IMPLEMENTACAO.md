@@ -18,7 +18,7 @@ longo da pista — e convertido para coordenadas de mundo pelo referencial local
 curvas.
 
 **Stack:** C++11, OpenGL 3.3 core, GLFW, GLAD, GLM (só tipos), tinyobjloader, stb_image,
-Dear ImGui (GUI, licença MIT).
+Dear ImGui (GUI, licença MIT), cgltf (leitor de glTF, licença MIT).
 
 **Spec:** [`SPEC.md`](../SPEC.md) (congelado) e [`ordem-trabalho.md`](../ordem-trabalho.md).
 Regras do repositório: [`CLAUDE.md`](../CLAUDE.md).
@@ -733,14 +733,37 @@ Parqueados (não fazer): moedas do ímã atravessando trens em linha reta; moeda
   ≥ 2 imagens, manual, compilação).
 - [ ] Vídeo de 3–5 min; `metadados-entrega.json`; `git push` antes de pegar o hash final.
 
+### Tarefa 7.4: Animação esquelética do personagem (executada, branch `animacao-esqueletica`, 2026-12-07)
+
+*Plano completo e rulings: `docs/superpowers/plans/2026-12-07-animacao-esqueletica.md` e `docs/prompts/animacao-esqueletica-task-*.md`. Commits: `git log --grep "IA:" origin/main..animacao-esqueletica`.*
+
+O personagem de partes rígidas (ciclos de quadros-chave extraídos fora do jogo) foi trocado por dois
+personagens com esqueleto de 23 juntas e pesos de pele — **Protagonist_B ("guri", padrão) e Protagonist_A
+("guria")**, KayKit Mystery Monthly Series 5 (CC0) —, animados em tempo de execução pelos clipes da KayKit
+Character Animations (corrida, pulo, desvio, queda; o rolamento é uma cambalhota procedural) com *skinning*
+na GPU e a matemática do esqueleto escrita por nós.
+
+- [x] `include/skeleton.h` e `src/skeleton.cpp`: pose T/R/S por junta, `Slerp`, quatérnio → matriz, matrizes
+  globais e de pele, mistura de poses, `RotateJointInModelSpace` (sem GL; só tipos do GLM).
+- [x] cgltf (`third_party/cgltf`, MIT) e `src/gltf_character.cpp`: `LoadSkinnedCharacter` e `LoadClips`;
+  assets em `data/kaykit/protagonists/` e `data/FONTES.txt`.
+- [x] `src/player_pose.cpp`: pose do jogador (corrida, pulo, pouso, desvio, morte, cambalhota); desenho com
+  `PLAYER_DRAW_HEIGHT` = 1.26 m; caixa de colisão 0.42 × 0.45 m.
+- [x] Skinning no vertex shader (`location 3/4`, `skinned`, `bone_matrices[MAX_BONES]`, nos dois passes); pose
+  calculada uma vez por quadro; `player.obj`, tabelas `data/kaykit/*.txt` e `extract_run_cycle.py` removidos.
+- [x] Menu: botão "Personagem: Guri/Guria", janela à esquerda e câmera vitrine (E2E `character_select`).
+- [x] `CLAUDE.md` atualizado (requisitos, módulos, contrato C++ ↔ GLSL, assets, limitações). A dupla precisa
+  citar o botão de personagem no manual do `README.md`.
+- [x] Verificação: `logic_tests` e E2E completo **só no macOS** (Windows e Linux: a dupla precisa refazer).
+
 ---
 
 ## Mapa SPEC → tarefa
 
 | Item do SPEC / enunciado | Tarefa |
 |---|---|
-| Malhas complexas (personagem, obstáculos, ambiente, power-ups) | 3.2 |
-| Transformações pelo usuário (faixa, pulo, rolamento) | 1.2 |
+| Malhas complexas (personagem, obstáculos, ambiente, power-ups) | 3.2, 7.4 |
+| Transformações pelo usuário (faixa, pulo, rolamento; esqueleto do personagem) | 1.2, 7.4 |
 | Câmera look-at 3ª pessoa + ajuste no túnel | 1.3, 4.2 |
 | Câmera livre com jogo pausado (C) | 5.1 |
 | Instâncias (moedas, trens, placas, barreiras, túneis, power-ups, prédios) | 1.3, 2.2, 4.2, 5.2 |
