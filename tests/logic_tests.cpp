@@ -23,6 +23,7 @@
 #include "game_config.h"
 #include "particles.h"
 #include "scenery.h"
+#include "skeleton.h"
 #include "track.h"
 
 using glm::vec4;
@@ -4829,6 +4830,167 @@ static void Test_ClipHipDz()
     assert(!rc.Parse(short_row, &error) && rc.Empty());
 }
 
+// ------------------------------------------------- Esqueleto (skeleton.cpp)
+
+static bool NearQuat(const Quat& a, const Quat& b, float eps = kEps)
+{
+    // q e -q são a mesma rotação
+    float d = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+    return std::fabs(std::fabs(d) - 1.0f) < eps;
+}
+
+static bool NearMat(const glm::mat4& a, const glm::mat4& b, float eps = 1e-5f)
+{
+    for (int c = 0; c < 4; ++c)
+        for (int r = 0; r < 4; ++r)
+            if (std::fabs(a[c][r] - b[c][r]) > eps) return false;
+    return true;
+}
+
+static JointTRS MakeJoint(glm::vec3 t, Quat r = Quat{0.f, 0.f, 0.f, 1.f})
+{
+    JointTRS j;
+    j.t = t; j.r = r; j.s = glm::vec3(1.f);
+    return j;
+}
+
+void Test_QuatToMatrixMatchesAxisAngle()
+{
+    // 90° em torno de Y: (0, sin45, 0, cos45) leva +X para -Z
+    glm::vec4 v = QuatToMatrix(Quat{0.f, 0.70710678f, 0.f, 0.70710678f}) * glm::vec4(1, 0, 0, 0);
+    assert(nearf(v.x, 0.f) && nearf(v.z, -1.f));
+}
+
+void Test_SlerpShortestPathAndEnds()
+{
+    Quat a{0, 0, 0, 1}, b{0, 0, 0, -1};          // mesma rotação, sinais opostos
+    Quat m = Slerp(a, b, 0.5f);
+    assert(nearf(std::fabs(m.w), 1.f));          // não passa pela volta de 360°
+    Quat q{0, 0.70710678f, 0, 0.70710678f};
+    assert(NearQuat(Slerp(a, q, 0.f), a) && NearQuat(Slerp(a, q, 1.f), q));
+    // meio do caminho entre identidade e 90° em Y = 45° em Y
+    Quat h = Slerp(a, q, 0.5f);
+    assert(nearf(h.y, std::sin(0.3926991f)) && nearf(h.w, std::cos(0.3926991f)));
+}
+
+void Test_SampleClipInterpolatesAndClamps()
+{
+    // clipe de 1 junta, translação x de 0 (t = 0) a 2 (t = 1)
+    AnimationClip c;
+    c.name = "mover"; c.duration = 1.0f;
+    Channel ch;
+    ch.joint = 0; ch.path = Channel::TRANSLATION;
+    ch.times.push_back(0.f); ch.times.push_back(1.f);
+    ch.values.push_back(glm::vec4(0, 0, 0, 0)); ch.values.push_back(glm::vec4(2, 0, 0, 0));
+    c.channels.push_back(ch);
+
+    Pose p(2, MakeJoint(glm::vec3(0, 5, 0)));
+    SampleClip(c, 0.25f, &p);
+    assert(nearf(p[0].t.x, 0.5f));
+    assert(nearf(p[1].t.y, 5.f));                // só os canais do clipe são sobrescritos
+    SampleClip(c, 5.0f, &p);
+    assert(nearf(p[0].t.x, 2.f));
+    SampleClip(c, -1.0f, &p);
+    assert(nearf(p[0].t.x, 0.f));
+
+    // canal de rotação interpola com slerp
+    AnimationClip r;
+    r.name = "girar"; r.duration = 1.0f;
+    Channel rc;
+    rc.joint = 0; rc.path = Channel::ROTATION;
+    rc.times.push_back(0.f); rc.times.push_back(1.f);
+    rc.values.push_back(glm::vec4(0, 0, 0, 1));
+    rc.values.push_back(glm::vec4(0, 0.70710678f, 0, 0.70710678f));
+    r.channels.push_back(rc);
+    SampleClip(r, 0.5f, &p);
+    assert(NearQuat(p[0].r, Quat{0.f, std::sin(0.3926991f), 0.f, std::cos(0.3926991f)}));
+}
+
+void Test_GlobalAndSkinMatricesOfChain()
+{
+    // raiz em (0, 1, 0) e filha em (0, 1, 0) local: global da filha = (0, 2, 0)
+    Skeleton s;
+    s.names.push_back("raiz");  s.parent.push_back(-1); s.rest.push_back(MakeJoint(glm::vec3(0, 1, 0)));
+    s.names.push_back("filha"); s.parent.push_back(0);  s.rest.push_back(MakeJoint(glm::vec3(0, 1, 0)));
+    assert(s.Find("filha") == 1 && s.Find("raiz") == 0 && s.Find("nada") == -1);
+
+    Pose rest = RestPose(s);
+    std::vector<glm::mat4> g;
+    GlobalMatrices(s, rest, &g);
+    assert(g.size() == 2);
+    assert(nearf(g[1][3][0], 0.f) && nearf(g[1][3][1], 2.f) && nearf(g[1][3][2], 0.f));
+
+    // com inverse_bind = inversa das globais de repouso, a pele de repouso é identidade
+    for (int i = 0; i < 2; ++i) {
+        glm::mat4 ib(1.f);
+        ib[3] = glm::vec4(-g[i][3][0], -g[i][3][1], -g[i][3][2], 1.f);   // sem rotação: só a translação
+        s.inverse_bind.push_back(ib);
+    }
+    std::vector<glm::mat4> skin;
+    SkinMatrices(s, g, &skin);
+    assert(skin.size() == 2);
+    assert(NearMat(skin[0], glm::mat4(1.f)) && NearMat(skin[1], glm::mat4(1.f)));
+
+    // JointLocalMatrix é T·R·S: escala primeiro, depois gira, depois translada
+    JointTRS j;
+    j.t = glm::vec3(1, 2, 3);
+    j.r = Quat{0.f, 0.70710678f, 0.f, 0.70710678f};
+    j.s = glm::vec3(2, 1, 1);
+    glm::vec4 v = JointLocalMatrix(j) * glm::vec4(1, 0, 0, 1);   // (2,0,0) -> gira -> (0,0,-2) -> +t
+    assert(nearf(v.x, 1.f) && nearf(v.y, 2.f) && nearf(v.z, 1.f));
+}
+
+void Test_BlendPoses()
+{
+    Pose a(2, MakeJoint(glm::vec3(0, 0, 0))), b(2, MakeJoint(glm::vec3(2, 0, 0)));
+    b[1].r = Quat{0.f, 0.70710678f, 0.f, 0.70710678f};
+    Pose out;
+    BlendPoses(a, b, 0.f, &out);
+    assert(out.size() == 2 && nearf(out[0].t.x, 0.f) && NearQuat(out[1].r, a[1].r));
+    BlendPoses(a, b, 1.f, &out);
+    assert(nearf(out[0].t.x, 2.f) && NearQuat(out[1].r, b[1].r));
+    BlendPoses(a, b, 0.25f, &out);
+    assert(nearf(out[0].t.x, 0.5f));
+    // só as juntas da lista misturam; as outras ficam como em a
+    std::vector<int> js(1, 1);
+    out = a;
+    BlendJoints(a, b, 1.f, js, &out);
+    assert(nearf(out[0].t.x, 0.f) && nearf(out[1].t.x, 2.f) && NearQuat(out[1].r, b[1].r));
+}
+
+void Test_RotateJointInModelSpace()
+{
+    // filha de uma raiz já girada 90° em Y; girar a filha 90° em torno do X DO MODELO
+    // deve deixar a direção global do osso dela igual à de R_x(90°) aplicada à de repouso
+    Skeleton s;
+    s.names.push_back("raiz");  s.parent.push_back(-1);
+    s.rest.push_back(MakeJoint(glm::vec3(0, 0, 0), Quat{0.f, 0.70710678f, 0.f, 0.70710678f}));
+    s.names.push_back("filha"); s.parent.push_back(0);
+    s.rest.push_back(MakeJoint(glm::vec3(0, 1, 0)));
+
+    Pose p = RestPose(s);
+    std::vector<glm::mat4> g;
+    GlobalMatrices(s, p, &g);
+    glm::vec4 dir_rest = g[1] * glm::vec4(0, 1, 0, 0);          // direção do osso em repouso (modelo)
+
+    RotateJointInModelSpace(s, g, &p, 1, glm::vec3(1, 0, 0), 1.57079633f);
+    std::vector<glm::mat4> g2;
+    GlobalMatrices(s, p, &g2);
+    glm::vec4 dir_new = g2[1] * glm::vec4(0, 1, 0, 0);
+
+    // R_x(90°) leva (x, y, z) para (x, -z, y)
+    glm::vec4 expected(dir_rest.x, -dir_rest.z, dir_rest.y, 0.f);
+    assert(near(dir_new, expected, 1e-4f));
+    // um eixo ao longo do osso não muda a direção dele e também deve funcionar na raiz (sem pai)
+    Pose p2 = RestPose(s);
+    RotateJointInModelSpace(s, g, &p2, 0, glm::vec3(1, 0, 0), 1.57079633f);
+    std::vector<glm::mat4> g3;
+    GlobalMatrices(s, p2, &g3);
+    glm::vec4 d0 = g3[0] * glm::vec4(0, 0, 1, 0);               // z local da raiz girada em Y, depois X
+    glm::vec4 r0 = g[0] * glm::vec4(0, 0, 1, 0);
+    assert(near(d0, glm::vec4(r0.x, -r0.z, r0.y, 0.f), 1e-4f));
+}
+
 int main()
 {
     Test_TrackStraightFrame();
@@ -5026,6 +5188,13 @@ int main()
     Test_JumpAnimPhases();
     Test_LaneAnimLean();
     Test_ClipHipDz();
+    // Esqueleto (skeleton.cpp)
+    Test_QuatToMatrixMatchesAxisAngle();
+    Test_SlerpShortestPathAndEnds();
+    Test_SampleClipInterpolatesAndClamps();
+    Test_GlobalAndSkinMatricesOfChain();
+    Test_BlendPoses();
+    Test_RotateJointInModelSpace();
     printf("OK\n");
     return 0;
 }

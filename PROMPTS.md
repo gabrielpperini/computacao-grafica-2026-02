@@ -356,3 +356,19 @@ alto da tela, para a queda ficar visível embaixo dela. Novo E2E `death_animatio
 duplicado dos shaders) e luz indireta aproximada em `BlinnPhong` (ambiente em hemisfério céu/chão,
 preenchimento do céu, oclusão de contato e na sombra); sol mais baixo, postes mais fracos; cenário E2E
 `shadows`; `CLAUDE.md` atualizado.
+
+---
+
+## 2026-12-07 — Animação esquelética, Tarefa 1: matemática do esqueleto
+
+**Ferramenta:** Claude Code (Claude Opus 5.5), subagente por tarefa
+
+**Prompt:** brief da Tarefa 1 do plano `animacao-esqueletica` (matemática do esqueleto, sem GL), copiado
+em `docs/prompts/animacao-esqueletica-task-1.md`.
+
+**Gerado:** `include/skeleton.h` e `src/skeleton.cpp` (quatérnio, slerp, T·R·S, pose, amostragem de clipes,
+mistura de poses, matrizes globais e de pele, giro de junta no espaço do modelo), registrados em
+`CMakeLists.txt` (`SOURCES` e `logic_tests`) e `Makefile.macOS`; testes `Test_QuatToMatrixMatchesAxisAngle`,
+`Test_SlerpShortestPathAndEnds`, `Test_SampleClipInterpolatesAndClamps`,
+`Test_GlobalAndSkinMatricesOfChain`, `Test_BlendPoses` e `Test_RotateJointInModelSpace` em
+`tests/logic_tests.cpp`.

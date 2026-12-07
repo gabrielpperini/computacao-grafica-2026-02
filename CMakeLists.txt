@@ -11,6 +11,7 @@ set(SOURCES
   src/correcao.cpp
   src/collisions.cpp
   src/bezier.cpp
+  src/skeleton.cpp
   src/track.cpp
   src/game.cpp
   src/camera.cpp
@@ -84,7 +85,7 @@ target_include_directories(${EXECUTABLE_NAME} BEFORE PRIVATE ${PROJECT_SOURCE_DI
 # Testes unitários da lógica do jogo (sem OpenGL/GLFW).
 # Compile com: cmake --build build --target logic_tests
 add_executable(logic_tests tests/logic_tests.cpp src/collisions.cpp src/bezier.cpp src/track.cpp src/game.cpp
-  src/camera.cpp src/scenery.cpp src/particles.cpp src/animation.cpp)
+  src/camera.cpp src/scenery.cpp src/particles.cpp src/animation.cpp src/skeleton.cpp)
 target_include_directories(logic_tests BEFORE PRIVATE ${PROJECT_SOURCE_DIR}/include)
 
 if(WIN32)
