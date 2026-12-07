@@ -26,6 +26,20 @@ kenney/city-kit-commercial/    City Kit (Commercial)      https://kenney.nl/asse
 kenney/city-kit-roads/         City Kit (Roads)           https://kenney.nl/assets/city-kit-roads
   light-curved.obj + .mtl, Textures/colormap.png                    postes de luz
 
+== KayKit (animacao; licenca CC0, ver License.txt na pasta) ==
+kaykit/character-animations/   KayKit Character Animations 1.1 (Kay Lousberg)   https://kaylousberg.itch.io/kaykit-character-animations
+  Rig_Medium_MovementBasic.glb (sem modificacao) + License.txt     animacoes "Running_A" (corrida) e
+                                                                  "Jump_Start"/"Jump_Idle"/"Jump_Land" (pulo)
+kaykit/run_cycle.txt           angulos das juntas do nosso personagem extraidos da corrida acima por
+                               tools/extract_run_cycle.py (32 quadros; o jogo nao usa animacao esqueletica)
+  Rig_Medium_MovementAdvanced.glb (sem modificacao)               animacoes "Dodge_Left"/"Dodge_Right" (troca de faixa)
+kaykit/jump_air.txt            idem, trechos do pulo acima: voo (32 quadros) e amortecimento do pouso
+kaykit/jump_land.txt             (12 quadros), pelo mesmo script
+  Rig_Medium_General.glb (sem modificacao)                        animacao "Death_A" (queda do game over)
+kaykit/dodge_left.txt          idem, trechos do desvio para cada lado (9 quadros cada), pelo mesmo script
+kaykit/dodge_right.txt
+kaykit/death.txt               idem, trecho da queda acima (16 quadros, com o deslocamento do quadril)
+
 == Proprios (gerados por tools/gen_models.py; licenca CC0) ==
 procedural/atlas.png           atlas de textura das malhas abaixo (listras, moeda, x2, placa, cores)
 procedural/barrier_low.obj, barrier_high.obj, sign_board.obj       barreiras e placa de bloqueio

@@ -60,6 +60,7 @@
 #include "game_config.h"
 #include "object_ids.h"
 #include "particles.h"
+#include "animation.h"
 #include "autotest.h"
 #include "game.h"
 #include "camera.h"
@@ -303,11 +304,43 @@ Textures g_Tex;
 // girando em torno do ombro/quadril). O modelo olha para +Z; o jogador corre
 // para -Z local (forward com heading 0), então gira 180 graus.
 const float PLAYER_MODEL_YAW    = 3.14159265f;
-const float RUN_CYCLE_PER_METER = 0.75f; // rad de fase da passada por metro corrido
-const float LEG_SWING           = 0.75f; // rad (amplitude das pernas)
-const float ARM_SWING           = 0.65f; // rad (amplitude dos braços)
-const float KNEE_BEND_MIN       = 0.2f;  // rad: joelho sempre um pouco dobrado na corrida
-const float KNEE_BEND           = 1.0f;  // rad: dobra a mais quando a perna vai para trás
+const float RUN_CYCLE_PER_METER = 0.75f; // rad de fase da passada por metro corrido (2*pi = 1 ciclo)
+// Corrida: ciclo de quadros-chave extraído da KayKit Character Animations
+// (CC0) por tools/extract_run_cycle.py (veja include/animation.h). Carregado
+// uma vez no início; a fase é g_RunPhase / (2*pi) voltas.
+RunCycle g_RunCycle;
+// Pulo (Jump_Start/Idle/Land da mesma KayKit, veja tools/extract_run_cycle.py):
+// g_JumpAir é o voo, amostrado pela fase u do voo (JumpAirPhase, pela
+// velocidade vertical: 0 na decolagem, 0.5 no topo, 1 de volta à altura de
+// saída); g_JumpLand é o amortecimento depois do pouso, tocado em
+// JUMP_LAND_TIME s. No pulo, o pé mais baixo fica preso à base da caixa de
+// colisão (player.y): as pernas encolhem no ar sem o corpo "boiar". As trocas
+// corrida -> pulo -> pouso -> corrida são misturas curtas (JUMP_*_BLEND).
+RunCycle g_JumpAir;
+RunCycle g_JumpLand;
+JumpAnim g_JumpAnim;
+// Troca de faixa (Dodge_Left/Right da KayKit, de Rig_Medium_MovementAdvanced):
+// g_LaneAnim.lean (-1..1, veja LaneAnim) escolhe o lado e diz quanto do desvio
+// mostrar: o clipe é amostrado em |lean| e misturado com a corrida pelo mesmo
+// tanto. No chão vale para o corpo todo (pé mais baixo no chão); no ar e no
+// amortecimento do pouso, só o tronco e a cabeça tombam para o lado.
+RunCycle g_DodgeLeft;
+RunCycle g_DodgeRight;
+LaneAnim g_LaneAnim;
+// Game over (Death_A da KayKit, de Rig_Medium_General): o personagem é jogado
+// para trás e cai de costas em DEATH_DURATION s, com o quadril descendo e indo
+// para trás (dy/dz da tabela). g_DeathTime conta só em GAME_OVER (zera fora
+// dele). Nos primeiros DEATH_BLEND_TIME s sai da pose em que estava (correndo,
+// no ar, rolando); se morreu no ar, cai até o apoio com a gravidade. O corpo
+// nunca fica abaixo do chão (cantos das AABBs das partes).
+RunCycle g_Death;
+float g_DeathTime = 0.0f;
+const float DEATH_DURATION   = 0.6f;
+const float DEATH_BLEND_TIME = 0.15f;
+const float JUMP_LAND_TIME       = 0.25f; // s de amortecimento depois de pousar
+const float JUMP_TAKEOFF_BLEND   = 0.15f; // fração do voo para sair da corrida
+const float JUMP_LAND_BLEND_IN   = 0.25f; // fração do pouso para sair da pose do voo
+const float JUMP_LAND_BLEND_OUT  = 0.5f;  // a partir desta fração do pouso, volta à corrida
 // Rolamento = cambalhota para a frente (só desenho; a colisão continua sendo a
 // caixa de PLAYER_ROLL_HEIGHT). Fase p = 0..1 ao longo de ROLL_DURATION: o
 // corpo se encolhe em [0, ROLL_TUCK_IN], gira 360 graus em torno do eixo
@@ -679,6 +712,16 @@ int main(int argc, char* argv[])
     // Personagem: partes "leg-left", "leg-right", "torso", "arm-left",
     // "arm-right" e "head" (objetos do OBJ procedural), desenhadas separadas.
     LoadObjToScene("../../data/procedural/player.obj");
+    {
+        std::string error;
+        if (!g_RunCycle.LoadFile("../../data/kaykit/run_cycle.txt", &error)
+            || !g_JumpAir.LoadFile("../../data/kaykit/jump_air.txt", &error)
+            || !g_JumpLand.LoadFile("../../data/kaykit/jump_land.txt", &error)
+            || !g_DodgeLeft.LoadFile("../../data/kaykit/dodge_left.txt", &error)
+            || !g_DodgeRight.LoadFile("../../data/kaykit/dodge_right.txt", &error)
+            || !g_Death.LoadFile("../../data/kaykit/death.txt", &error))
+            throw std::runtime_error("Animacao do personagem: " + error);
+    }
     // Trem: três carros de metrô (cabine da frente, meio, cabine de trás).
     // As nervuras do teto são achatadas (veja TRAIN_ROOF_RIB_HEIGHT).
     const float train_max_y = TRAIN_MODEL_ROOF_Y + TRAIN_ROOF_RIB_HEIGHT;
@@ -825,8 +868,13 @@ int main(int argc, char* argv[])
         // Passada do personagem: a fase avança com a distância corrida (para
         // de mexer as pernas no GAME_OVER).
         if (g_Game.mode == GameMode::PLAYING)
+        {
             g_RunPhase = std::fmod(g_RunPhase + RUN_CYCLE_PER_METER * g_Game.player.speed * dt,
                                    6.2831853f);
+            g_JumpAnim.Step(g_Game.player.grounded, g_Game.player.vy, dt, JUMP_VELOCITY, JUMP_LAND_TIME);
+            g_LaneAnim.Step(g_Game.player.x, g_Game.player.lane * LANE_WIDTH, dt);
+        }
+        g_DeathTime = g_Game.mode == GameMode::GAME_OVER ? g_DeathTime + dt : 0.0f;
 
         const Player& player = g_Game.player;
         TrackFrame player_frame = g_Game.track.FrameAt(player.s);
@@ -1262,10 +1310,13 @@ static glm::mat4 TrackPlacement(const TrackFrame& f, float x, float y, float yaw
     return Matrix_Translate(p.x, p.y, p.z) * Matrix_Rotate_Y(f.heading + yaw);
 }
 
-// m * T(p) * R_x(a) * T(-p): gira em torno do eixo X que passa por p.
-static glm::mat4 RotateXAbout(const glm::mat4& m, const glm::vec3& p, float a)
+// m * T(p) * R * T(-p), com R = Rz(a.z) * Ry(a.y) * Rx(a.x): gira em torno do
+// ponto p (mesma convenção dos ângulos de data/kaykit/run_cycle.txt).
+static glm::mat4 RotateAbout(const glm::mat4& m, const glm::vec3& p, const JointAngles& a)
 {
-    return m * Matrix_Translate(p.x, p.y, p.z) * Matrix_Rotate_X(a) * Matrix_Translate(-p.x, -p.y, -p.z);
+    return m * Matrix_Translate(p.x, p.y, p.z)
+             * Matrix_Rotate_Z(a.z) * Matrix_Rotate_Y(a.y) * Matrix_Rotate_X(a.x)
+             * Matrix_Translate(-p.x, -p.y, -p.z);
 }
 
 static float SmoothStep01(float e0, float e1, float x)
@@ -1274,18 +1325,24 @@ static float SmoothStep01(float e0, float e1, float x)
     return t * t * (3.0f - 2.0f * t);
 }
 
-// Personagem articulado: o corpo (tronco) recebe a matriz do jogador na pista;
-// cabeça, braços e coxas são filhos dele (giram em torno do pescoço, ombro e
-// quadril) e cada canela é filha da sua coxa (gira em torno do joelho). Os
-// pivôs são o centro do topo da AABB da parte (o da cabeça, o centro da base).
-// Pilha de matrizes: PushMatrix(corpo) -> coxa = corpo * T(quadril) * R_x *
-// T(-quadril) -> canela = coxa * T(joelho) * R_x * T(-joelho) -> PopMatrix.
+// Personagem articulado: o corpo recebe a matriz do jogador na pista e o
+// tronco gira em torno do quadril; cabeça, braços e coxas são filhos do tronco
+// (giram em torno do pescoço, ombro e quadril), cada antebraço é filho do seu
+// braço (cotovelo) e cada canela, da sua coxa (joelho). Os pivôs são o centro
+// do topo da AABB da parte (o da cabeça, o centro da base). Pilha de matrizes:
+// PushMatrix(tronco) -> coxa = tronco * T(quadril) * R * T(-quadril) ->
+// canela = coxa * T(joelho) * R * T(-joelho) -> PopMatrix.
+// No chão: ciclo de corrida da KayKit (g_RunCycle). No ar e no pouso: pulo da
+// KayKit (g_JumpAir, g_JumpLand), com o pé mais baixo preso ao chão da caixa.
+// Trocando de faixa: desvio da KayKit (g_DodgeLeft/Right) por cima. No game
+// over: queda da KayKit (g_Death).
 // Rolando, o corpo inteiro faz uma cambalhota (veja ROLL_*).
 void DrawPlayer(const Player& player, const TrackFrame& frame)
 {
-    enum { TORSO, HEAD, LEG_L, LEG_R, SHIN_L, SHIN_R, ARM_L, ARM_R, PART_COUNT };
-    static const char* const PARTS[PART_COUNT] = {"torso", "head", "leg-left", "leg-right",
-                                                  "shin-left", "shin-right", "arm-left", "arm-right"};
+    enum { TORSO, HEAD, ARM_L, ARM_R, FORE_L, FORE_R, LEG_L, LEG_R, SHIN_L, SHIN_R, PART_COUNT };
+    static const char* const PARTS[PART_COUNT] = {"torso", "head", "arm-left", "arm-right",
+                                                  "forearm-left", "forearm-right", "leg-left",
+                                                  "leg-right", "shin-left", "shin-right"};
     const SceneObject* obj[PART_COUNT];
 
     // AABB do personagem inteiro (união das partes), em coordenadas do modelo.
@@ -1298,55 +1355,19 @@ void DrawPlayer(const Player& player, const TrackFrame& frame)
         mx = glm::max(mx, obj[i]->bbox_max);
     }
 
-    // Fase da cambalhota: tuck = quanto está encolhido (0..1), spin = giro.
+    // Game over: quanto da queda mostrar (0 = pose de antes, 1 = a da tabela).
+    const bool dead = g_Game.mode == GameMode::GAME_OVER;
+    const float death_w = dead ? SmoothStep01(0.0f, DEATH_BLEND_TIME, g_DeathTime) : 0.0f;
+
+    // Fase da cambalhota: tuck = quanto está encolhido (0..1), spin = giro
+    // (os dois somem na queda do game over).
     const bool rolling = player.roll_timer > 0.0f;
     const float phase = rolling ? 1.0f - player.roll_timer / ROLL_DURATION : 0.0f;
-    const float tuck = rolling ? SmoothStep01(0.0f, ROLL_TUCK_IN, phase)
-                                 * (1.0f - SmoothStep01(ROLL_TUCK_OUT, 1.0f, phase)) : 0.0f;
-    const float spin = rolling ? 6.2831853f * SmoothStep01(ROLL_SPIN_START, ROLL_SPIN_END, phase) : 0.0f;
-
-    // Em pé: altura PLAYER_HEIGHT com os pés em y = 0. Encolhido: pivô no
-    // centro da "bola", a ROLL_RADIUS do chão; o giro (R_x positivo = o alto
-    // vai para a frente, +Z do modelo) é em torno dele. A escala é sempre a
-    // mesma (o personagem não encolhe).
-    const float k = PLAYER_HEIGHT / (mx.y - mn.y);
-    const float cx = 0.5f * (mn.x + mx.x);
-    const float cy = mn.y + (ROLL_CENTER_Y - mn.y) * tuck;
-    const float cz = 0.5f * (mn.z + mx.z) + (ROLL_CENTER_Z - 0.5f * (mn.z + mx.z)) * tuck;
-    glm::mat4 body = TrackPlacement(frame, player.x, player.y + ROLL_RADIUS * tuck, PLAYER_MODEL_YAW)
-                   * Matrix_Rotate_X(spin)
-                   * Matrix_Scale(k, k, k)
-                   * Matrix_Translate(-cx, -cy, -cz);
-
-    // Ângulos das juntas (rad, em torno de X do modelo; para braços/coxas
-    // negativo = para a frente, para a canela positivo = dobra o joelho, para
-    // a cabeça positivo = inclina para a frente). Correndo: pernas e braços em
-    // oposição de fase, o joelho dobra quando a perna vai para trás. No ar:
-    // pose de salto. Rolando: mistura para a pose encolhida pelo tuck.
-    float angle[PART_COUNT] = {0.0f};
-    if (player.grounded)
-    {
-        const float swing = std::sin(g_RunPhase);
-        angle[LEG_L]  = LEG_SWING * swing;
-        angle[LEG_R]  = -LEG_SWING * swing;
-        angle[SHIN_L] = KNEE_BEND_MIN + KNEE_BEND * std::max(0.0f, swing);
-        angle[SHIN_R] = KNEE_BEND_MIN + KNEE_BEND * std::max(0.0f, -swing);
-        angle[ARM_L]  = -ARM_SWING * swing;
-        angle[ARM_R]  = ARM_SWING * swing;
-    }
-    else
-    {
-        angle[LEG_L]  = -0.7f;
-        angle[LEG_R]  = 0.4f;
-        angle[SHIN_L] = 1.3f;
-        angle[SHIN_R] = 0.6f;
-        angle[ARM_L]  = angle[ARM_R] = -2.6f; // braços para cima
-    }
-    // Pose encolhida (a mais fechada que o modelo permite): coxas junto ao
-    // peito, joelhos bem dobrados, braços à frente das pernas e queixo no peito.
-    static const float TUCK_POSE[PART_COUNT] = {0.0f, 1.0f, -2.4f, -2.4f, 2.6f, 2.6f, -1.6f, -1.6f};
-    for (int i = 0; i < PART_COUNT; ++i)
-        angle[i] += (TUCK_POSE[i] - angle[i]) * tuck;
+    const float tuck = (rolling ? SmoothStep01(0.0f, ROLL_TUCK_IN, phase)
+                                  * (1.0f - SmoothStep01(ROLL_TUCK_OUT, 1.0f, phase)) : 0.0f)
+                     * (1.0f - death_w);
+    const float spin = (rolling ? 6.2831853f * SmoothStep01(ROLL_SPIN_START, ROLL_SPIN_END, phase) : 0.0f)
+                     * (1.0f - death_w);
 
     // Pivôs (coordenadas do modelo).
     glm::vec3 pivot[PART_COUNT];
@@ -1358,28 +1379,219 @@ void DrawPlayer(const Player& player, const TrackFrame& frame)
     }
     // Pescoço: base da cabeça, em z = 0 (a aba do boné desloca o centro da AABB).
     pivot[HEAD] = glm::vec3(pivot[HEAD].x, obj[HEAD]->bbox_min.y, 0.0f);
+    // Tronco: gira em torno do quadril (topo das coxas, no centro).
+    const float mid_x = 0.5f * (mn.x + mx.x);
+    pivot[TORSO] = glm::vec3(mid_x, obj[LEG_L]->bbox_max.y, 0.0f);
 
-    DrawObject(PARTS[TORSO], body, PLAYER, g_Tex.atlas, UV_OBJ);
-    glm::mat4 model = body;
-    const int singles[3] = {HEAD, ARM_L, ARM_R};
-    for (int n = 0; n < 3; ++n)
+    // Tabela de nomes -> índices de cada animação, resolvida uma vez.
+    static int run_index[PART_COUNT], air_index[PART_COUNT], land_index[PART_COUNT];
+    static int dodge_l_index[PART_COUNT], dodge_r_index[PART_COUNT], death_index[PART_COUNT];
+    static bool resolved = false;
+    if (!resolved)
     {
-        const int i = singles[n];
-        PushMatrix(model); // guarda a matriz do corpo
-        model = RotateXAbout(model, pivot[i], angle[i]);
-        DrawObject(PARTS[i], model, PLAYER, g_Tex.atlas, UV_OBJ);
-        PopMatrix(model);  // volta para a matriz do corpo
+        for (int i = 0; i < PART_COUNT; ++i)
+        {
+            run_index[i] = g_RunCycle.FindPart(PARTS[i]);
+            air_index[i] = g_JumpAir.FindPart(PARTS[i]);
+            land_index[i] = g_JumpLand.FindPart(PARTS[i]);
+            dodge_l_index[i] = g_DodgeLeft.FindPart(PARTS[i]);
+            dodge_r_index[i] = g_DodgeRight.FindPart(PARTS[i]);
+            death_index[i] = g_Death.FindPart(PARTS[i]);
+        }
+        resolved = true;
     }
-    const int legs[2][2] = {{LEG_L, SHIN_L}, {LEG_R, SHIN_R}};
-    for (int n = 0; n < 2; ++n)
+    static std::vector<JointAngles> sample;
+    auto pose_from = [](const std::vector<JointAngles>& v, const int* index, JointAngles* out) {
+        for (int i = 0; i < PART_COUNT; ++i)
+            out[i] = index[i] >= 0 ? v[index[i]] : JointAngles{0.0f, 0.0f, 0.0f};
+    };
+    // Altura (y do modelo) do ponto mais baixo dos pés numa pose: cantos de
+    // baixo da AABB de cada canela (com o tênis) levados pela hierarquia.
+    auto lowest_foot = [&](const JointAngles* a) {
+        const glm::mat4 torso = RotateAbout(Matrix_Identity(), pivot[TORSO], a[TORSO]);
+        float lo = std::numeric_limits<float>::max();
+        const int legs[2][2] = {{LEG_L, SHIN_L}, {LEG_R, SHIN_R}};
+        for (int n = 0; n < 2; ++n)
+        {
+            const glm::mat4 m = RotateAbout(RotateAbout(torso, pivot[legs[n][0]], a[legs[n][0]]),
+                                            pivot[legs[n][1]], a[legs[n][1]]);
+            const SceneObject& o = *obj[legs[n][1]];
+            for (int c = 0; c < 4; ++c)
+            {
+                const glm::vec4 p = m * glm::vec4((c & 1) ? o.bbox_max.x : o.bbox_min.x, o.bbox_min.y,
+                                                  (c & 2) ? o.bbox_max.z : o.bbox_min.z, 1.0f);
+                lo = std::min(lo, p.y);
+            }
+        }
+        return lo;
+    };
+    // Altura do ponto mais baixo do corpo inteiro numa pose (cantos das AABBs
+    // de todas as partes levados pela hierarquia; um pouco acima do real
+    // quando a parte está girada, nunca abaixo).
+    auto lowest_point = [&](const JointAngles* a) {
+        const glm::mat4 torso = RotateAbout(Matrix_Identity(), pivot[TORSO], a[TORSO]);
+        glm::mat4 m[PART_COUNT];
+        m[TORSO] = torso;
+        m[HEAD] = RotateAbout(torso, pivot[HEAD], a[HEAD]);
+        const int chain[4][2] = {{ARM_L, FORE_L}, {ARM_R, FORE_R}, {LEG_L, SHIN_L}, {LEG_R, SHIN_R}};
+        for (int n = 0; n < 4; ++n)
+        {
+            m[chain[n][0]] = RotateAbout(torso, pivot[chain[n][0]], a[chain[n][0]]);
+            m[chain[n][1]] = RotateAbout(m[chain[n][0]], pivot[chain[n][1]], a[chain[n][1]]);
+        }
+        float lo = std::numeric_limits<float>::max();
+        for (int i = 0; i < PART_COUNT; ++i)
+            for (int c = 0; c < 8; ++c)
+            {
+                const SceneObject& o = *obj[i];
+                const glm::vec4 p = m[i] * glm::vec4((c & 1) ? o.bbox_max.x : o.bbox_min.x,
+                                                     (c & 2) ? o.bbox_max.y : o.bbox_min.y,
+                                                     (c & 4) ? o.bbox_max.z : o.bbox_min.z, 1.0f);
+                lo = std::min(lo, p.y);
+            }
+        return lo;
+    };
+    // Sobe/desce do corpo que põe o pé mais baixo da pose no chão (base do modelo).
+    auto feet_on_ground = [&](const JointAngles* a) { return mn.y - lowest_foot(a); };
+    auto mix_pose = [](JointAngles* to, const JointAngles* from, float t) {
+        // to = from + (to - from) * t
+        for (int i = 0; i < PART_COUNT; ++i)
+            to[i] = MixAngles(from[i], to[i], t);
+    };
+
+    // Ângulos das juntas (rad; R = Rz*Ry*Rx relativa à parte-mãe; em X,
+    // negativo = para a frente nos braços/coxas, positivo = dobra o joelho na
+    // canela e inclina para a frente no tronco/cabeça).
+    // Corrida (sempre amostrada: é a base das misturas do pulo).
+    JointAngles angle[PART_COUNT];
+    float hip_dy = 0.0f;  // sobe e desce do corpo (m do modelo)
+    g_RunCycle.Sample(g_RunPhase / 6.2831853f, &sample, &hip_dy);
+    pose_from(sample, run_index, angle);
+    if (!player.grounded)
     {
-        const int thigh = legs[n][0], shin = legs[n][1];
+        // No ar: pose do voo na fase u; sai da corrida no começo do voo.
+        const float u = g_JumpAnim.u;
+        JointAngles air[PART_COUNT];
+        g_JumpAir.SampleClamped(u, &sample);
+        pose_from(sample, air_index, air);
+        const float w = SmoothStep01(g_JumpAnim.start_u, g_JumpAnim.start_u + JUMP_TAKEOFF_BLEND, u);
+        const float air_dy = feet_on_ground(air);
+        mix_pose(air, angle, w);
+        for (int i = 0; i < PART_COUNT; ++i)
+            angle[i] = air[i];
+        hip_dy += (air_dy - hip_dy) * w;
+    }
+    else if (g_JumpAnim.land_time >= 0.0f)
+    {
+        // Pousou: amortecimento, saindo da última pose do voo e voltando à corrida.
+        const float t = g_JumpAnim.land_time / JUMP_LAND_TIME;
+        JointAngles land[PART_COUNT], from[PART_COUNT];
+        g_JumpLand.SampleClamped(t, &sample);
+        pose_from(sample, land_index, land);
+        g_JumpAir.SampleClamped(g_JumpAnim.land_from_u, &sample);
+        pose_from(sample, air_index, from);
+        mix_pose(land, from, SmoothStep01(0.0f, JUMP_LAND_BLEND_IN, t));
+        const float land_dy = feet_on_ground(land);
+        const float w = 1.0f - SmoothStep01(JUMP_LAND_BLEND_OUT, 1.0f, t);
+        mix_pose(angle, land, 1.0f - w);
+        hip_dy = land_dy + (hip_dy - land_dy) * (1.0f - w);
+    }
+    // Troca de faixa: desvio da KayKit por cima do que veio acima. O modelo é
+    // girado 180 graus (PLAYER_MODEL_YAW): a esquerda dele (+X do modelo) fica
+    // em x menor na pista, então lean < 0 é o Dodge_Left.
+    const float lean = g_LaneAnim.lean;
+    if (lean != 0.0f)
+    {
+        const float amount = std::fabs(lean);
+        JointAngles dodge[PART_COUNT];
+        if (lean < 0.0f)
+        {
+            g_DodgeLeft.SampleClamped(amount, &sample);
+            pose_from(sample, dodge_l_index, dodge);
+        }
+        else
+        {
+            g_DodgeRight.SampleClamped(amount, &sample);
+            pose_from(sample, dodge_r_index, dodge);
+        }
+        const float w = SmoothStep01(0.0f, 1.0f, amount);
+        if (player.grounded && g_JumpAnim.land_time < 0.0f)
+        {
+            const float dodge_dy = feet_on_ground(dodge);
+            mix_pose(dodge, angle, w);
+            for (int i = 0; i < PART_COUNT; ++i)
+                angle[i] = dodge[i];
+            hip_dy += (dodge_dy - hip_dy) * w;
+        }
+        else
+        {
+            angle[TORSO] = MixAngles(angle[TORSO], dodge[TORSO], w);
+            angle[HEAD] = MixAngles(angle[HEAD], dodge[HEAD], w);
+        }
+    }
+    // Pose encolhida (a mais fechada que o modelo permite): coxas junto ao
+    // peito, joelhos bem dobrados, braços esticados à frente das pernas e
+    // queixo no peito (só em X). Mistura pelo tuck, também o sobe e desce.
+    static const float TUCK_POSE[PART_COUNT] = {0.0f, 1.0f, -1.6f, -1.6f, 0.0f, 0.0f,
+                                                -2.4f, -2.4f, 2.6f, 2.6f};
+    for (int i = 0; i < PART_COUNT; ++i)
+    {
+        angle[i].x += (TUCK_POSE[i] - angle[i].x) * tuck;
+        angle[i].y -= angle[i].y * tuck;
+        angle[i].z -= angle[i].z * tuck;
+    }
+    hip_dy -= hip_dy * tuck;
+
+    // Game over: queda da KayKit por cima de tudo, com o quadril descendo e
+    // indo para trás; o corpo deitado não entra no chão.
+    float hip_dz = 0.0f;
+    float body_y = player.y;
+    if (dead)
+    {
+        JointAngles death[PART_COUNT];
+        float death_dy = 0.0f, death_dz = 0.0f;
+        g_Death.SampleClamped(g_DeathTime / DEATH_DURATION, &sample, &death_dy, &death_dz);
+        pose_from(sample, death_index, death);
+        death_dy = std::max(death_dy, mn.y - lowest_point(death));
+        mix_pose(death, angle, death_w);
+        for (int i = 0; i < PART_COUNT; ++i)
+            angle[i] = death[i];
+        hip_dy += (death_dy - hip_dy) * death_w;
+        hip_dz = death_dz * death_w;
+        // Morreu no ar: cai até o apoio sob ele.
+        body_y = std::max(g_Game.GroundHeight(), player.y - 0.5f * GRAVITY * g_DeathTime * g_DeathTime);
+    }
+
+    // Em pé: altura PLAYER_HEIGHT com os pés em y = 0. Encolhido: pivô no
+    // centro da "bola", a ROLL_RADIUS do chão; o giro (R_x positivo = o alto
+    // vai para a frente, +Z do modelo) é em torno dele. A escala é sempre a
+    // mesma (o personagem não encolhe).
+    const float k = PLAYER_HEIGHT / (mx.y - mn.y);
+    const float cx = 0.5f * (mn.x + mx.x);
+    const float cy = mn.y + (ROLL_CENTER_Y - mn.y) * tuck;
+    const float cz = 0.5f * (mn.z + mx.z) + (ROLL_CENTER_Z - 0.5f * (mn.z + mx.z)) * tuck;
+    const glm::mat4 body = TrackPlacement(frame, player.x, body_y + ROLL_RADIUS * tuck, PLAYER_MODEL_YAW)
+                         * Matrix_Rotate_X(spin)
+                         * Matrix_Scale(k, k, k)
+                         * Matrix_Translate(-cx, -cy + hip_dy, -cz + hip_dz);
+
+    glm::mat4 model = RotateAbout(body, pivot[TORSO], angle[TORSO]);
+    DrawObject(PARTS[TORSO], model, PLAYER, g_Tex.atlas, UV_OBJ);
+    PushMatrix(model); // guarda a matriz do tronco
+    model = RotateAbout(model, pivot[HEAD], angle[HEAD]);
+    DrawObject(PARTS[HEAD], model, PLAYER, g_Tex.atlas, UV_OBJ);
+    PopMatrix(model);
+    // Membros de 2 segmentos: (braço, antebraço) e (coxa, canela).
+    const int limbs[4][2] = {{ARM_L, FORE_L}, {ARM_R, FORE_R}, {LEG_L, SHIN_L}, {LEG_R, SHIN_R}};
+    for (int n = 0; n < 4; ++n)
+    {
+        const int upper = limbs[n][0], lower = limbs[n][1];
         PushMatrix(model);
-        model = RotateXAbout(model, pivot[thigh], angle[thigh]);
-        DrawObject(PARTS[thigh], model, PLAYER, g_Tex.atlas, UV_OBJ);
-        model = RotateXAbout(model, pivot[shin], angle[shin]); // filha da coxa
-        DrawObject(PARTS[shin], model, PLAYER, g_Tex.atlas, UV_OBJ);
-        PopMatrix(model);
+        model = RotateAbout(model, pivot[upper], angle[upper]);
+        DrawObject(PARTS[upper], model, PLAYER, g_Tex.atlas, UV_OBJ);
+        model = RotateAbout(model, pivot[lower], angle[lower]); // filho do segmento de cima
+        DrawObject(PARTS[lower], model, PLAYER, g_Tex.atlas, UV_OBJ);
+        PopMatrix(model);  // volta para a matriz do tronco
     }
 }
 
@@ -1874,6 +2086,8 @@ void RestartRun()
     else
         g_Game.Reseed(NextRunSeed());
     g_Particles.Clear();
+    g_JumpAnim = JumpAnim();
+    g_LaneAnim = LaneAnim();
     g_Camera.Snap(g_Game.track, g_Game.player.s, g_Game.player.x,
                   g_Game.track.IsTunnelAt(g_Game.player.s), g_Game.CameraTargetHeight());
     g_TunnelDimming = g_Game.track.IsTunnelAt(g_Game.player.s - g_Camera.Back()) ? 1.0f : 0.0f;
@@ -2092,13 +2306,20 @@ static void GuiTitle(const char* text, const ImVec4& color, float size_factor)
 // mínima de 'min_width_em' vezes o tamanho da fonte. Nunca passa do tamanho da
 // tela (Tarefa 7.1b): se o conteúdo não couber mesmo com a escala mínima da GUI
 // (janela muito baixa), aparece uma barra de rolagem (e a roda do mouse rola).
-static void GuiBeginCentered(const char* id, float min_width_em)
+// top_margin >= 0 (fração da altura da tela): centralizada só na horizontal,
+// com o topo a essa distância do alto da tela (fim de jogo: o personagem
+// caindo fica visível embaixo dela).
+static void GuiBeginCentered(const char* id, float min_width_em, float top_margin = -1.0f)
 {
     const ImGuiViewport* vp = ImGui::GetMainViewport();
-    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + 0.5f * vp->Size.x, vp->Pos.y + 0.5f * vp->Size.y),
-                            ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    if (top_margin >= 0.0f)
+        ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + 0.5f * vp->Size.x, vp->Pos.y + top_margin * vp->Size.y),
+                                ImGuiCond_Always, ImVec2(0.5f, 0.0f));
+    else
+        ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + 0.5f * vp->Size.x, vp->Pos.y + 0.5f * vp->Size.y),
+                                ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSizeConstraints(ImVec2(std::min(min_width_em * ImGui::GetFontSize(), vp->Size.x), 0.0f),
-                                        ImVec2(vp->Size.x, vp->Size.y));
+                                        ImVec2(vp->Size.x, vp->Size.y * (1.0f - std::max(top_margin, 0.0f))));
     ImGui::Begin(id, NULL, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                            ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_AlwaysAutoResize |
                            ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
@@ -2201,7 +2422,8 @@ static void Gui_Pause()
 static void Gui_GameOver()
 {
     GuiDimBackground();
-    GuiBeginCentered("##fim", 16.0f);
+    // No alto da tela: embaixo dela o personagem cai (Death_A, veja g_Death).
+    GuiBeginCentered("##fim", 16.0f, 0.03f);
     GuiTitle("GAME OVER", GUI_DANGER, 2.6f);
     ImGui::Spacing();
     if (ImGui::BeginTable("placar", 2, ImGuiTableFlags_SizingStretchSame))

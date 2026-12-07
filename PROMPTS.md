@@ -235,3 +235,108 @@ coxas e joelhos mais dobrados, braços à frente das pernas) cujo raio, calculad
 modelo, é ~0.54 m (`ROLL_RADIUS`), de modo que a "bola" do tamanho real passa sob a barreira alta. O E2E
 `roll_animation` põe uma barreira alta no meio da cambalhota, fotografa de frente e confere que o
 jogador passa sem morrer.
+
+---
+
+## 2026-12-05 — Corrida com a animação da KayKit
+
+**Ferramenta:** Claude Code (Claude Opus 5.5)
+
+**Prompts:**
+
+> o que voce acha de utilizar as animacoes deste site: https://kaylousberg.itch.io/kaykit-character-animations,
+> quero apenas sua opinião e se eh factivel
+
+> e como seria o processo de usar somente a animacao de corrida?
+
+> Pode comecar, o pacote esta baixado em C:\Users\Hérica\Downloads\KayKit_Character_Animations_1.1
+
+(A IA propôs não colocar animação esquelética no jogo: extrair os ângulos da corrida uma vez, fora do
+jogo, e aplicá-los às partes rígidas do personagem.)
+
+**Gerado:** `tools/extract_run_cycle.py` (só biblioteca padrão) lê `Rig_Medium_MovementBasic.glb`
+(KayKit Character Animations 1.1, CC0, copiado sem modificação para `data/kaykit/character-animations/`
+com a licença), calcula a pose global dos ossos na animação "Running_A" e converte para rotações
+relativas às nossas partes (membros pela direção do osso, tronco e cabeça pela rotação em relação ao
+repouso; braços fechados para o nosso tronco estreito), gravando `data/kaykit/run_cycle.txt`.
+`include/animation.h`/`src/animation.cpp` (`RunCycle`, sem GL, com testes em `logic_tests`) carregam e
+interpolam a tabela; `DrawPlayer()` passa a usá-la na corrida, com rotações em 3 eixos e o tronco girando
+no quadril. O braço do personagem vira braço + antebraço (cotovelo) em `tools/gen_models.py`. Novo E2E
+`run_animation` (4 fotos de lado ao longo do ciclo). `data/FONTES.txt` e `CLAUDE.md` atualizados.
+
+Ajustes pedidos em seguida, antes do commit:
+
+> eu acho que tem um espaco vazio  muito grande entre os bracos e o tronco. quero que corrija isto
+
+> eu acho que tem um espaco vazio  muito grande entre os ombros do personagem e o tronco. quero que corrija isto
+
+**Gerado:** em `tools/extract_run_cycle.py` os braços fecham mais (`ARM_CLOSE` = 0.85, `FOREARM_OPEN` =
+0.1, valores conferidos testando os vértices do braço contra a superfície do tronco, sem atravessá-lo) e
+`data/kaykit/run_cycle.txt` foi regerado; em `tools/gen_models.py` (`player_torso`) o moletom ganha uma
+faixa larga no alto, que chega até a esfera do ombro de cada braço, e as alças da mochila sobem junto.
+
+---
+
+## 2026-12-06 — Pulo com a animação da KayKit
+
+**Ferramenta:** Claude Code (Claude Opus 5.5)
+
+**Prompts:**
+
+> Seguindo a mesma logica, quais outras animacoes do kit podemos aproveitar?
+
+(A IA listou os clipes do pacote e sugeriu, em ordem: pulo, troca de faixa, game over e menu.)
+
+> Ok, faremos por partes, comece pelo item 1.
+
+**Gerado:** `tools/extract_run_cycle.py` passa a extrair também o pulo: trechos de "Jump_Start" (impulso,
+sem o agachamento de antes, porque o pulo do jogo sai na hora da tecla), "Jump_Idle" (voo) e "Jump_Land"
+(pernas descendo e amortecimento) viram `data/kaykit/jump_air.txt` e `data/kaykit/jump_land.txt`
+(`run_cycle.txt` sai idêntico). Em `animation.h/.cpp`: `RunCycle::SampleClamped` (trecho não cíclico),
+`MixAngles` (mistura pelo caminho angular mais curto), `JumpAirPhase` e `JumpAnim` (fase do voo pela
+velocidade vertical, com avanço limitado, e tempo desde o pouso), com testes em `logic_tests`. `DrawPlayer()`
+usa o voo no ar e o amortecimento depois do pouso, com o pé mais baixo preso à base da caixa de colisão e
+misturas curtas com a corrida. Novo E2E `jump_animation` (6 fotos de lado ao longo do pulo, com uma barreira
+baixa sob o topo). `CLAUDE.md` e `data/FONTES.txt` atualizados.
+
+---
+
+## 2026-12-06 — Troca de faixa com a animação da KayKit
+
+**Ferramenta:** Claude Code (Claude Opus 5.5)
+
+**Prompt:**
+
+> Commit and begin item 2
+
+(Item 2 da lista anterior: usar "Dodge_Left"/"Dodge_Right" da KayKit na troca de faixa.)
+
+**Gerado:** `Rig_Medium_MovementAdvanced.glb` (KayKit, CC0, sem modificação) copiado para
+`data/kaykit/character-animations/`; `tools/extract_run_cycle.py` extrai o trecho 0–0.2 s de cada desvio
+(agacha, inclina e tomba para o lado) para `data/kaykit/dodge_left.txt` e `dodge_right.txt` (as outras
+tabelas saem idênticas). `LaneAnim` (`animation.h/.cpp`, com teste em `logic_tests`) dá uma inclinação em
+[-1, 1] que vai ao lado do movimento com velocidade limitada e volta a 0 depois da troca; `DrawPlayer()`
+amostra o desvio do lado certo nessa intensidade e mistura com a corrida (no ar, só o tronco e a cabeça).
+Novo E2E `lane_dodge` (4 fotos de frente). `CLAUDE.md` e `data/FONTES.txt` atualizados.
+
+---
+
+## 2026-12-06 — Queda no game over com a animação da KayKit
+
+**Ferramenta:** Claude Code (Claude Opus 5.5)
+
+**Prompt:**
+
+> Do item 3 first.
+
+(Item 3 da lista anterior: animação de game over com "Hit"/"Death" da KayKit; a troca de faixa do item 2
+ainda não estava commitada.)
+
+**Gerado:** `Rig_Medium_General.glb` (KayKit, CC0, sem modificação) copiado para
+`data/kaykit/character-animations/`; `tools/extract_run_cycle.py` extrai "Death_A" (0–0.6 s: jogado para trás,
+cai de costas) para `data/kaykit/death.txt`, com uma coluna a mais por quadro, o deslocamento do quadril para
+baixo e para trás (`clip N P dz`; o parser de `animation.cpp` aceita a coluna opcional, com teste em
+`logic_tests`). `DrawPlayer()` mostra a queda em GAME_OVER (`g_DeathTime`), saindo da pose em que estava;
+morto no ar, o desenho cai até o chão, e o corpo deitado nunca entra no chão. A janela de fim de jogo foi para o
+alto da tela, para a queda ficar visível embaixo dela. Novo E2E `death_animation` (bate num trem no ar).
+`CLAUDE.md` e `data/FONTES.txt` atualizados.

@@ -713,13 +713,14 @@ def model_flying_pig():
 
 # ---------------------------------------------------------------------------
 # Personagem do jogador: original, em estilo cartoon (cabeça grande, boné,
-# moletom, mochila, fone de ouvido, jeans dobrado e tênis grandes). Oito objetos com os
+# moletom, mochila, fone de ouvido, jeans dobrado e tênis grandes). Dez objetos com os
 # nomes que DrawPlayer() (main.cpp) espera: "torso", "head", "leg-left" e
 # "leg-right" (coxas), "shin-left" e "shin-right" (canelas, filhas das coxas),
-# "arm-left" e "arm-right". O personagem olha para +Z, então a
+# "arm-left" e "arm-right" (braços), "forearm-left" e "forearm-right"
+# (antebraços, filhos dos braços). O personagem olha para +Z, então a
 # esquerda DELE fica em +X. DrawPlayer() gira braços e pernas em torno do
-# centro do TOPO da AABB de cada parte: o topo do braço é o ombro, o da coxa
-# é o quadril e o da canela é o joelho. Altura total 1.8 m (= PLAYER_HEIGHT, escala ~1 no jogo).
+# centro do TOPO da AABB de cada parte: o topo do braço é o ombro, o do
+# antebraço é o cotovelo, o da coxa é o quadril e o da canela é o joelho. Altura total 1.8 m (= PLAYER_HEIGHT, escala ~1 no jogo).
 # ---------------------------------------------------------------------------
 
 PLAYER_HIP_Y = 0.75        # topo das pernas (pivô do quadril)
@@ -763,12 +764,28 @@ def player_shin(name, sx):
     return merged(name, parts)
 
 
+PLAYER_ELBOW_Y = 1.0       # cotovelo: base do braço e topo do antebraço (pivô do cotovelo)
+
+
 def player_arm(name, sx):
-    """Braço: ombro arredondado, manga do moletom, punho branco e mão."""
+    """Braço: ombro arredondado, manga do moletom até o cotovelo e a esfera
+    do cotovelo (cobre a junta quando o antebraço dobra). Topo da AABB = ombro."""
     x = sx * PLAYER_SHOULDER_X
     parts = [
         ellipsoid("p", (x, PLAYER_SHOULDER_Y, 0.0), (0.075, 0.075, 0.075), "orange", nu=18, nv=10),   # ombro
-        superellipsoid("p", (x, 1.005, 0.0), (0.066, 0.17, 0.066), 2.4, "orange", nu=18, nv=12),     # manga
+        superellipsoid("p", (x, 1.085, 0.0), (0.066, 0.085, 0.066), 2.4, "orange", nu=18, nv=10),    # manga
+        ellipsoid("p", (x, PLAYER_ELBOW_Y, 0.0), (0.064, 0.064, 0.064), "orange", nu=16, nv=10),      # cotovelo
+    ]
+    return merged(name, parts)
+
+
+def player_forearm(name, sx):
+    """Antebraço: manga do cotovelo para baixo, punho branco e mão. Topo da
+    AABB = cotovelo."""
+    x = sx * PLAYER_SHOULDER_X
+    parts = [
+        superellipsoid("p", (x, 0.93, 0.0), (0.063, PLAYER_ELBOW_Y - 0.93, 0.063), 2.4, "orange",
+                       nu=18, nv=10),                                                                   # manga
         cylinder("p", (x, 0.82, 0.0), 0.07, 0.05, "white", segments=18),                              # punho
         ellipsoid("p", (x, 0.765, 0.01), (0.055, 0.068, 0.05), "skin", nu=16, nv=10),                # mão
     ]
@@ -777,9 +794,13 @@ def player_arm(name, sx):
 
 def player_torso():
     """Tronco: moletom laranja com bolso canguru, cordões do capuz, capuz
-    caído nas costas, pescoço e mochila azul-petróleo com alças."""
+    caído nas costas, pescoço, faixa dos ombros e mochila azul-petróleo com
+    alças."""
     parts = [
         superellipsoid("p", (0.0, 0.975, 0.0), (0.2, 0.255, 0.135), 3.0, "orange", nu=32, nv=16),    # moletom
+        # Ombros: faixa larga no alto do moletom que chega até a esfera do
+        # ombro de cada braço (sem ela o tronco afina no alto e sobra um vão).
+        superellipsoid("p", (0.0, 1.14, 0.0), (0.245, 0.085, 0.13), 2.6, "orange", nu=32, nv=12),
         box("p", (-0.11, 0.78, 0.115), (0.11, 0.9, 0.142), color="dark_red"),                          # bolso
         cylinder("p", (0.0, 1.17, 0.0), 0.065, 0.12, "skin", segments=18),                             # pescoço
         ellipsoid("p", (0.0, 1.2, -0.085), (0.15, 0.07, 0.08), "orange", nu=20, nv=10),               # capuz
@@ -790,8 +811,8 @@ def player_torso():
         # Cordões do capuz (frente) e alças da mochila (por cima do ombro).
         parts.append(cylinder("p", (sx * 0.045, 1.02, 0.128), 0.01, 0.14, "white", segments=8))
         parts.append(ellipsoid("p", (sx * 0.045, 1.02, 0.128), (0.016, 0.016, 0.016), "white", nu=8, nv=6))
-        parts.append(box("p", (sx * 0.12 - 0.025, 0.86, 0.125), (sx * 0.12 + 0.025, 1.21, 0.14), color="navy"))
-        parts.append(box("p", (sx * 0.12 - 0.025, 1.205, -0.16), (sx * 0.12 + 0.025, 1.23, 0.14), color="navy"))
+        parts.append(box("p", (sx * 0.12 - 0.025, 0.86, 0.125), (sx * 0.12 + 0.025, 1.225, 0.14), color="navy"))
+        parts.append(box("p", (sx * 0.12 - 0.025, 1.215, -0.16), (sx * 0.12 + 0.025, 1.24, 0.14), color="navy"))
     return merged("torso", parts)
 
 
@@ -901,11 +922,13 @@ def player_head():
 
 
 def model_player():
-    """Personagem do jogador (8 objetos: a perna é coxa + canela, com joelho)."""
+    """Personagem do jogador (10 objetos: a perna é coxa + canela, com joelho,
+    e o braço é braço + antebraço, com cotovelo)."""
     return [player_torso(), player_head(),
             player_thigh("leg-left", 1.0), player_thigh("leg-right", -1.0),
             player_shin("shin-left", 1.0), player_shin("shin-right", -1.0),
-            player_arm("arm-left", 1.0), player_arm("arm-right", -1.0)]
+            player_arm("arm-left", 1.0), player_arm("arm-right", -1.0),
+            player_forearm("forearm-left", 1.0), player_forearm("forearm-right", -1.0)]
 
 
 # ---------------------------------------------------------------------------
