@@ -619,9 +619,13 @@ void ApplyMaterial(int object_id, const glm::vec3& tint);
 
 int main(int argc, char* argv[])
 {
-    // Modo de teste ponta a ponta: "--autotest <cenario>" (ou "--autotest-list").
+    // Modo de teste ponta a ponta: "--autotest <cenario>" (ou "--autotest-list"),
+    // ou demonstração ao vivo: "--demo <cenario>" (ou "--demo-list"), o mesmo
+    // roteiro em tempo real e com a janela aberta no fim (veja autotest.h).
     // Deve vir antes de qualquer outra coisa, pois pode encerrar o processo.
+    // 'autotest' = há um roteiro (nos dois modos); 'fixed_dt' = só no --autotest.
     bool autotest = Autotest_Begin(argc, argv);
+    const bool fixed_dt = autotest && !Autotest_DemoMode();
 
     // Inicializamos a biblioteca GLFW, utilizada para criar uma janela do
     // sistema operacional, onde poderemos renderizar com OpenGL.
@@ -686,6 +690,9 @@ int main(int argc, char* argv[])
     // redimensionada, por consequência alterando o tamanho do "framebuffer"
     // (região de memória onde são armazenados os pixels da imagem).
     glfwSetFramebufferSizeCallback(window, FramebufferSizeCallback);
+    // Demonstração ao vivo: a janela já abre maximizada (projetor).
+    if (Autotest_DemoMode())
+        glfwMaximizeWindow(window);
     // Forçamos a chamada do callback acima, para definir g_ScreenRatio e o viewport.
     // O tamanho vem do framebuffer (pixels), não da janela (pontos): em telas de alta
     // densidade (Retina no macOS) o framebuffer de uma janela 800x600 tem 1600x1200.
@@ -853,9 +860,10 @@ int main(int argc, char* argv[])
     // Instante do quadro anterior, usado para calcular o Δt de cada quadro.
     double last_frame_time = glfwGetTime();
 
-    // No autotest o dt é fixo (determinístico) e o tempo simulado é acumulado.
+    // No autotest o dt é fixo (determinístico) e o tempo simulado é acumulado
+    // (no --demo o dt é o do relógio e o tempo do roteiro é a soma deles).
     float autotest_time = 0.0f;
-    if (autotest)
+    if (fixed_dt)
         glfwSwapInterval(0); // sem vsync: o cenário não precisa esperar o monitor
 
     // Ficamos em um loop infinito, renderizando, até que o usuário feche a janela
@@ -863,7 +871,7 @@ int main(int argc, char* argv[])
     {
         // Δt do quadro, limitado a MAX_DT para que um quadro muito longo (janela
         // arrastada, breakpoint, carregamento) não "teleporte" a simulação.
-        float dt = autotest ? Autotest_FixedDt()
+        float dt = fixed_dt ? Autotest_FixedDt()
                             : ComputeFrameDt(glfwGetTime(), &last_frame_time);
 
         // Atualizamos a simulação do jogo e a câmera que segue o jogador.
@@ -3568,7 +3576,9 @@ void HandleWindowFocusLost(GLFWwindow* window)
 
 void WindowFocusCallback(GLFWwindow* window, int focused)
 {
-    if (Autotest_Active()) // o E2E chama HandleWindowFocusLost() direto
+    // O E2E chama HandleWindowFocusLost() direto; na demo, o roteiro não para
+    // se a janela perder o foco (depois dele, sim, como no jogo normal).
+    if (Autotest_Active() || Autotest_ScriptRunning())
         return;
     if (!focused)
         HandleWindowFocusLost(window);
@@ -3576,7 +3586,7 @@ void WindowFocusCallback(GLFWwindow* window, int focused)
 
 void WindowIconifyCallback(GLFWwindow* window, int iconified)
 {
-    if (Autotest_Active())
+    if (Autotest_Active() || Autotest_ScriptRunning())
         return;
     if (iconified)
         HandleWindowFocusLost(window);

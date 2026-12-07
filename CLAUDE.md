@@ -309,6 +309,29 @@ chão e voa de lado contra um prédio; confere que para encostada, a menos de um
 à semente**: os cenários de curva/túnel acham o segmento com `FindFirstSegment()` (no `setup`, ou
 numa cópia de `g_Game.track` em `BuildScenarios()` quando os tempos dependem do comprimento).
 
+### Demonstração ao vivo (`--demo`, apresentação final)
+
+`./main --demo <cenario>` (a partir de `bin/<plataforma>/`; `--demo-list` lista os `demo_*`) roda o MESMO
+roteiro de um cenário de `BuildScenarios()` (setup, frame_hook, teclas, cliques) em **tempo real** (dt do
+relógio, vsync), sem screenshots, com a janela **maximizada** e **sem fechá-la no fim**: o jogo fica como o
+roteiro deixou e o teclado/mouse voltam para quem apresenta. Opcional por cenário: `end_pause` (no fim do
+roteiro, PLAYING → PAUSED; vale também no `--autotest`). No `--demo`, `Autotest_Active()` é **false** (o jogo age
+como o normal: cursor capturado na câmera livre, semente nova em "Jogar de novo", pausa ao perder o foco depois
+do roteiro); `Autotest_DemoMode()` e `Autotest_ScriptRunning()` (roteiro não terminado, nos dois modos) existem
+para o resto. A semente inicial continua fixa (12345: o ensaio é igual à apresentação). Erro de GL na demo só
+gera aviso; o `final_check` roda no fim e imprime `DEMO <nome>: roteiro terminou, estado esperado OK` (ensaio).
+Cenários (em `AddDemoScenarios()`, **na ordem do deck**): `demo_menu` (menu, quem apresenta clica), `demo_curve_tunnel`
+(troca de faixa na curva antes do 1º túnel, atravessa o túnel; pausa), `demo_free_camera` (entra na câmera livre e
+sobe; fica nela), `demo_ramp_roof` (rampa, teto, pulo de teto, rolamento e pulo de barreiras; pausa),
+`demo_powerups_pig` (ímã, x2 e cofrinho; pausa no fim do voo) e `demo_death` (bate num trem no ar; fim de jogo).
+Spawn **ligado** (depois do roteiro o jogo segue normal): `DemoPrepare()` gera os chunks até um `s` e apaga o que
+trouxeram, e o hook apaga trens móveis que nascem durante o roteiro; as entradas do piloto disparam pela posição
+do jogador (`DemoInput`), não pelo relógio. No E2E (`run_e2e.sh`) cada `demo_*` roda como cenário normal e o
+`final_check` confere o estado esperado (as fotos `e2e/demo_*.png` são o plano B do deck). `bash tests/run_demo.sh`
+roda todas na ordem (fechar a janela abre a próxima; `run_demo.sh 4` recomeça da 4ª; `--list`); executável:
+`bin/Release` no Windows (cai para `bin/Debug`), `bin/macOS`, `bin/Linux`, ou `DEMO_BIN_DIR`. Roteiros de fala em
+`docs/apresentacao/` (a análise crítica do uso de IA é da dupla).
+
 ### Ao adicionar um novo arquivo `.cpp`
 
 É preciso registrá-lo em **dois** lugares independentes (três se for módulo sem GL):

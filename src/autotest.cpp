@@ -16,6 +16,10 @@
 //      'start_in_menu' (começa no MENU em vez de PLAYING). Botões da GUI são
 //      clicados pelo rótulo: AutotestStep{t, 0, 0, NULL, 0, 0, "Jogar"}.
 //   3. Nada mais: tests/run_e2e.sh obtém a lista por "main --autotest-list".
+// DEMONSTRAÇÃO AO VIVO: um cenário cujo nome começa com "demo_" também roda com
+// "main --demo <nome>" (tempo real, sem fotos, janela aberta no fim; veja
+// autotest.h e AddDemoScenarios(), mais abaixo). tests/run_demo.sh roda os
+// demo_* na ordem em que AddDemoScenarios() os acrescenta.
 // As teclas são entregues à mesma função HandleKey() usada pelo KeyCallback
 // real (nunca ao Correcao_KeyCallback, pois Shift+0..9 encerra o processo).
 // Screenshots vão para e2e/<cenario>_<rotulo>.png, relativo a bin/<plataforma>/.
@@ -60,6 +64,8 @@ AABB BuildingCollisionBox(const BuildingInstance& b);
 
 // O que os callbacks de foco/minimização fazem ao perder o foco (main.cpp).
 void HandleWindowFocusLost(GLFWwindow* window);
+// PLAYING/FREE_CAMERA -> PAUSED (main.cpp; end_pause dos cenários de demo).
+void PauseRun(GLFWwindow* window);
 
 // Dispara as partículas dos eventos de coleta e limpa a lista (main.cpp).
 void EmitCollectParticles(Game& game);
@@ -1559,16 +1565,12 @@ static int    g_MaraDeaths        = 0;
 static int    g_MaraBarriersDodged = 0;
 static bool   g_MaraNonFinite     = false;
 
-// Piloto: faixa segura do chunk (a troca acontece na emenda livre entre
-// chunks), pulo na barreira baixa e rolamento na alta da faixa em que está.
-static void MarathonPilot()
+// Pula a barreira baixa e rola sob a alta mais próxima à frente, na faixa em
+// que o jogador está (piloto da marathon e dos cenários demo_*). Devolve
+// quantas barreiras passaram a ser desviadas neste quadro (0 ou 1).
+static int DodgeBarrierAhead()
 {
     Player& p = g_Game.player;
-    const int c = (int)std::floor(p.s / CHUNK_LENGTH);
-    const float end = (c + 1) * CHUNK_LENGTH;
-    const int target = g_Game.SafeLaneOfChunk(p.s >= end - CHUNK_CLEAR_TAIL ? c + 1 : c);
-    if (target >= -1 && target <= 1)
-        p.lane = target;
     // Só a barreira mais próxima à frente, na faixa (placas e trens não entram:
     // a faixa segura não os tem).
     const float nose = p.s + PLAYER_HALF_DEPTH;
@@ -1584,14 +1586,14 @@ static void MarathonPilot()
             next = &o;
     }
     if (next == NULL)
-        return;
+        return 0;
     const float t = (next->box.min.z - nose) / p.speed; // s até o contato
     if (next->type == ObstacleType::BARRIER_LOW)
     {
         if (p.grounded && t <= 0.30f)
         {
             g_Game.HandleInput(Input::JUMP);
-            ++g_MaraBarriersDodged;
+            return 1;
         }
     }
     else
@@ -1600,11 +1602,25 @@ static void MarathonPilot()
         // de uma barreira baixa, rola antes para descer a tempo.
         if (t <= 0.25f || (!p.grounded && t <= 0.5f))
         {
-            if (p.roll_timer <= 0.0f)
-                ++g_MaraBarriersDodged;
+            const int started = p.roll_timer <= 0.0f ? 1 : 0;
             g_Game.HandleInput(Input::ROLL);
+            return started;
         }
     }
+    return 0;
+}
+
+// Piloto: faixa segura do chunk (a troca acontece na emenda livre entre
+// chunks), pulo na barreira baixa e rolamento na alta da faixa em que está.
+static void MarathonPilot()
+{
+    Player& p = g_Game.player;
+    const int c = (int)std::floor(p.s / CHUNK_LENGTH);
+    const float end = (c + 1) * CHUNK_LENGTH;
+    const int target = g_Game.SafeLaneOfChunk(p.s >= end - CHUNK_CLEAR_TAIL ? c + 1 : c);
+    if (target >= -1 && target <= 1)
+        p.lane = target;
+    g_MaraBarriersDodged += DodgeBarrierAhead();
 }
 
 static void MarathonObserve()
@@ -2763,6 +2779,461 @@ static bool Check_free_camera_collision(std::string* why)
     return true;
 }
 
+// ===========================================================================
+// Demonstração ao vivo (apresentação final): cenários demo_*
+// ===========================================================================
+//
+// Cada demo_* serve aos dois modos. Na apresentação, "main --demo <nome>"
+// (tests/run_demo.sh roda todos na ordem do deck) leva o jogo, em tempo real,
+// até o ponto que o slide comenta e devolve o controle a quem apresenta (o
+// jogo fica pausado — end_pause — ou na câmera livre / no fim de jogo). No
+// E2E (run_e2e.sh, "--autotest"), o final_check confere que o roteiro chega a
+// esse estado sem erro de GL, e as fotos servem ao deck (plano B).
+//
+// O spawn fica LIGADO (depois do roteiro o jogo segue normal, com obstáculos),
+// mas o trecho do roteiro é limpo e arrumado à mão: DemoPrepare() gera os
+// chunks até clear_until e apaga o que eles trouxeram; os chunks seguintes
+// nascem normalmente. Durante o roteiro, trens móveis que nascem lá na frente
+// são apagados no quadro em que aparecem (DemoNoMovingTrains, a ≥ 120 m, na
+// névoa): nenhum vem pela faixa do piloto. As entradas do piloto dependem da
+// posição do jogador (não do relógio), então valem com dt real ou fixo.
+
+static void DemoPrepare(float player_s, float clear_until)
+{
+    g_Game.player.s = player_s;
+    g_Game.GenerateChunksUntil(clear_until);
+    g_Game.obstacles.clear();
+    g_Game.coins.clear();
+    g_Game.powerups.clear();
+}
+
+static void DemoNoMovingTrains()
+{
+    std::vector<Obstacle>& obs = g_Game.obstacles;
+    obs.erase(std::remove_if(obs.begin(), obs.end(), [](const Obstacle& o) { return o.velocity < 0.0f; }),
+              obs.end());
+}
+
+static void DemoCoinRow(int lane, float s0, int n, float y = COIN_HEIGHT)
+{
+    for (int i = 0; i < n; ++i)
+    {
+        Coin c = {lane, s0 + i * COIN_SPACING, y, false};
+        g_Game.coins.push_back(c);
+    }
+}
+
+// Entradas do piloto disparadas pela posição: a k-ésima roda uma vez quando
+// player.s passa de at_s[k].
+struct DemoInput { float at_s; Input input; };
+static std::vector<DemoInput> g_DemoInputs;
+static size_t g_DemoNextInput = 0;
+
+static void DemoRunInputs()
+{
+    while (g_DemoNextInput < g_DemoInputs.size() && g_Game.mode == GameMode::PLAYING &&
+           g_Game.player.s >= g_DemoInputs[g_DemoNextInput].at_s)
+        g_Game.HandleInput(g_DemoInputs[g_DemoNextInput++].input);
+}
+
+// O 1º túnel da pista e a curva que vem antes dele (o gerador põe sempre
+// curva, reta, túnel). Para o setup (pista de g_Game) e para os tempos (cópia).
+static void FindCurveBeforeTunnel(Track* track, TrackSegment* curve, TrackSegment* tunnel)
+{
+    *tunnel = FindFirstSegment(track, true);
+    const std::vector<TrackSegment>& segs = track->Segments();
+    for (size_t i = 2; i < segs.size(); ++i)
+        if (segs[i].s_start == tunnel->s_start)
+        {
+            *curve = segs[i - 2];
+            return;
+        }
+    fprintf(stderr, "E2E: tunel sem curva antes\n");
+    std::exit(1);
+}
+
+// demo_curve_tunnel (slide "matrizes e câmeras"): começa DEMO_CURVE_LEAD m
+// antes da curva que precede o 1º túnel; troca para a faixa 1 dentro da curva,
+// passa pela reta e entra no túnel (câmera desce, cena escurece, luminárias),
+// onde há um trem parado na faixa -1; volta à faixa 0 lá dentro e sai. Pausa
+// DEMO_TUNNEL_TAIL m depois da saída.
+static const float DEMO_CURVE_LEAD = 15.0f;
+static const float DEMO_TUNNEL_TAIL = 20.0f;
+static bool  g_DemoLaneInCurve   = false;
+static bool  g_DemoInTunnel      = false;
+static float g_DemoMaxDimming    = 0.0f;
+static float g_DemoMinCamHeight  = 1e9f;
+
+static void SetupDemoCurveTunnel()
+{
+    TrackSegment curve, tunnel;
+    FindCurveBeforeTunnel(&g_Game.track, &curve, &tunnel);
+    const float t0 = tunnel.s_start, t1 = tunnel.s_start + tunnel.length;
+    DemoPrepare(curve.s_start - DEMO_CURVE_LEAD, t1 + 90.0f);
+    g_Game.obstacles.push_back(g_Game.MakeObstacle(ObstacleType::TRAIN, -1, 0.5f * (t0 + t1) + 8.0f));
+    DemoCoinRow(1, curve.s_start + 10.0f, 10);
+    DemoCoinRow(0, t0 + 0.3f * tunnel.length + 10.0f, 8);
+    g_DemoInputs.clear();
+    g_DemoInputs.push_back(DemoInput{curve.s_start + 3.0f, Input::RIGHT});
+    g_DemoInputs.push_back(DemoInput{t0 + 0.3f * tunnel.length, Input::LEFT});
+}
+
+static void Hook_DemoCurveTunnel()
+{
+    DemoNoMovingTrains();
+    DemoRunInputs();
+    const Player& p = g_Game.player;
+    const TrackSegment* seg = g_Game.track.SegmentAt(p.s);
+    if (seg != NULL && seg->curvature != 0.0f && std::fabs(p.x - LANE_WIDTH) < 1e-3f)
+        g_DemoLaneInCurve = true;
+    if (g_Game.track.IsTunnelAt(p.s))
+    {
+        g_DemoInTunnel = true;
+        g_DemoMinCamHeight = std::min(g_DemoMinCamHeight, g_Camera.Height());
+    }
+    g_DemoMaxDimming = std::max(g_DemoMaxDimming, g_TunnelDimming);
+}
+
+static bool Check_demo_curve_tunnel(std::string* why)
+{
+    char buf[160];
+    if (g_Game.mode != GameMode::PAUSED)
+    {
+        *why = "no fim do roteiro o jogo devia estar pausado (bateu?)";
+        return false;
+    }
+    if (!g_DemoLaneInCurve || !g_DemoInTunnel || g_Game.track.IsTunnelAt(g_Game.player.s))
+    {
+        *why = "nao trocou de faixa dentro da curva, nao passou pelo tunel ou nao saiu dele";
+        return false;
+    }
+    if (g_DemoMaxDimming < 0.9f || g_DemoMinCamHeight > 3.0f || g_Game.player.lane != 0)
+    {
+        snprintf(buf, sizeof(buf), "escurecimento max = %.2f, altura min da camera no tunel = %.2f m, faixa %d",
+                 g_DemoMaxDimming, g_DemoMinCamHeight, g_Game.player.lane);
+        *why = buf;
+        return false;
+    }
+    return true;
+}
+
+// demo_free_camera (slides "câmeras" e "iluminação, sombras e texturas"): um
+// arranjo com um exemplar de cada obstáculo, dois trens (um com rampa) e
+// moedas; corre ~0,8 s, entra na câmera livre (C), sobe com Espaço e olha para
+// baixo. Fica na câmera livre: quem apresenta voa com WASD/Espaço/Shift e o
+// mouse. Ao voltar (C), o jogador está na faixa 0 com a barreira alta ~45 m à
+// frente (tempo de rolar).
+static void SetupDemoFreeCamera()
+{
+    DemoPrepare(0.0f, 150.0f);
+    g_Game.obstacles.push_back(g_Game.MakeObstacle(ObstacleType::BARRIER_LOW, -1, 22.0f));
+    g_Game.obstacles.push_back(g_Game.MakeObstacle(ObstacleType::SIGN, 1, 22.0f));
+    Obstacle t = g_Game.MakeObstacle(ObstacleType::TRAIN, -1, 42.0f);
+    g_Game.obstacles.push_back(g_Game.MakeRampFor(t));
+    g_Game.obstacles.push_back(t);
+    g_Game.obstacles.push_back(g_Game.MakeObstacle(ObstacleType::TRAIN, 1, 46.0f));
+    g_Game.obstacles.push_back(g_Game.MakeObstacle(ObstacleType::BARRIER_HIGH, 0, 56.0f));
+    DemoCoinRow(0, 14.0f, 8);
+    DemoCoinRow(-1, 19.0f, 3, 2.2f); // no ar, sobre a barreira baixa
+}
+
+static float g_DemoFreeCamMaxY = 0.0f;
+
+static void Hook_DemoFreeCamera()
+{
+    DemoNoMovingTrains();
+    if (g_Game.mode == GameMode::FREE_CAMERA)
+        g_DemoFreeCamMaxY = std::max(g_DemoFreeCamMaxY, g_FreeCamera.Pose().position.y);
+}
+
+static bool Check_demo_free_camera(std::string* why)
+{
+    char buf[160];
+    if (g_Game.mode != GameMode::FREE_CAMERA || g_ShadowMapSize <= 0)
+    {
+        *why = "no fim do roteiro devia estar na camera livre, com o shadow map criado";
+        return false;
+    }
+    if (g_DemoFreeCamMaxY < 7.0f)
+    {
+        snprintf(buf, sizeof(buf), "a camera livre subiu so ate y = %.2f m (esperava >= 7)", g_DemoFreeCamMaxY);
+        *why = buf;
+        return false;
+    }
+    return true;
+}
+
+// demo_ramp_roof (slide "colisões"): rampa + trem parado na faixa 0 e outro
+// trem na faixa 1 (os de roof_hop), moedas no teto do vizinho. O piloto sobe
+// a rampa (sem entrada), pula para o teto da faixa 1, troca duas faixas para a
+// esquerda e cai na faixa -1, rola sob a barreira alta e pula a baixa.
+// Pausa logo depois.
+static const float DEMO_ROOF_END_S = 104.0f;
+static int g_DemoBarriersDodged = 0;
+
+static void SetupDemoRampRoof()
+{
+    DemoPrepare(0.0f, 150.0f);
+    Obstacle t = g_Game.MakeObstacle(ObstacleType::TRAIN, 0, RAMP_TRAIN_S);
+    g_Game.obstacles.push_back(g_Game.MakeRampFor(t));
+    g_Game.obstacles.push_back(t);
+    g_Game.obstacles.push_back(g_Game.MakeObstacle(ObstacleType::TRAIN, 1, HOP_TRAIN_S));
+    g_Game.obstacles.push_back(g_Game.MakeObstacle(ObstacleType::BARRIER_HIGH, -1, 72.0f));
+    g_Game.obstacles.push_back(g_Game.MakeObstacle(ObstacleType::BARRIER_LOW, -1, 90.0f));
+    DemoCoinRow(0, 10.0f, 6);
+    DemoCoinRow(1, 39.0f, 4, TrainRoof() + COIN_HEIGHT);
+    DemoCoinRow(-1, 78.0f, 4);
+    g_DemoInputs.clear();
+    g_DemoInputs.push_back(DemoInput{36.0f, Input::RIGHT});
+    g_DemoInputs.push_back(DemoInput{44.0f, Input::LEFT});
+    g_DemoInputs.push_back(DemoInput{44.0f, Input::LEFT});
+}
+
+static void Hook_DemoRampRoof()
+{
+    DemoNoMovingTrains();
+    Hook_Roof();
+    DemoRunInputs();
+    if (g_Game.mode == GameMode::PLAYING)
+        g_DemoBarriersDodged += DodgeBarrierAhead();
+}
+
+static bool Check_demo_ramp_roof(std::string* why)
+{
+    char buf[160];
+    if (g_Game.mode != GameMode::PAUSED)
+    {
+        *why = "no fim do roteiro o jogo devia estar pausado (bateu?)";
+        return false;
+    }
+    if (!g_SawOnRoof || !g_SawOnNeighborRoof || g_Game.player.lane != -1 || !g_Game.player.grounded)
+    {
+        *why = "nao andou nos dois tetos ou nao terminou no chao da faixa -1";
+        return false;
+    }
+    if (g_DemoBarriersDodged != 2 || g_Game.coins_collected < 10)
+    {
+        snprintf(buf, sizeof(buf), "barreiras desviadas = %d (esperava 2), moedas = %d (esperava >= 10)",
+                 g_DemoBarriersDodged, g_Game.coins_collected);
+        *why = buf;
+        return false;
+    }
+    return true;
+}
+
+// demo_powerups_pig (slides "Bézier" e "partículas"): ímã, x2 e cofrinho em
+// fila na faixa 0, moedas nas faixas vizinhas (só o ímã as alcança). O porco
+// voa em Bézier soltando moedas; pausa quando o voo termina, com ímã e x2
+// ainda ativos no HUD.
+static const float DEMO_PIG_S = 26.0f;
+static bool   g_DemoPigFlew = false;
+static size_t g_DemoMaxParticles = 0;
+
+static void SetupDemoPowerupsPig()
+{
+    DemoPrepare(0.0f, 180.0f);
+    const PowerUp magnet = {PowerUpType::MAGNET, 0, 10.0f, false};
+    const PowerUp mult   = {PowerUpType::MULTIPLIER, 0, 17.0f, false};
+    const PowerUp piggy  = {PowerUpType::PIGGY, 0, DEMO_PIG_S, false};
+    g_Game.powerups.push_back(magnet);
+    g_Game.powerups.push_back(mult);
+    g_Game.powerups.push_back(piggy);
+    DemoCoinRow(-1, 30.0f, 8);
+    DemoCoinRow(1, 30.0f, 8);
+}
+
+static void Hook_DemoPowerupsPig()
+{
+    DemoNoMovingTrains();
+    if (g_Game.pig.active)
+        g_DemoPigFlew = true;
+    g_DemoMaxParticles = std::max(g_DemoMaxParticles, g_Particles.Alive().size());
+}
+
+static bool Check_demo_powerups_pig(std::string* why)
+{
+    char buf[200];
+    if (g_Game.mode != GameMode::PAUSED)
+    {
+        *why = "no fim do roteiro o jogo devia estar pausado";
+        return false;
+    }
+    if (!g_DemoPigFlew || g_Game.pig.active || g_Game.pig_coins_dropped < 15)
+    {
+        snprintf(buf, sizeof(buf), "porco: voou = %d, ainda voando = %d, moedas soltas = %d (esperava >= 15)",
+                 (int)g_DemoPigFlew, (int)g_Game.pig.active, g_Game.pig_coins_dropped);
+        *why = buf;
+        return false;
+    }
+    if (!g_Game.PowerUpActive(PowerUpType::MAGNET) || g_Game.multiplier != 2 || g_Game.coins_collected < 16 ||
+        g_DemoMaxParticles < 80)
+    {
+        snprintf(buf, sizeof(buf), "ima/x2 inativos no fim, ou moedas = %d (esperava >= 16), particulas max = %d",
+                 g_Game.coins_collected, (int)g_DemoMaxParticles);
+        *why = buf;
+        return false;
+    }
+    return true;
+}
+
+// demo_death (slides "animação esquelética" e "GUI"): moedas na faixa 0 até um
+// trem parado DEMO_DEATH_TRAIN_S m à frente; o piloto pula ~0,15 s antes de
+// encostar e bate no ar: queda da KayKit e janela de fim de jogo. Quem
+// apresenta aperta Enter (ou "Jogar de novo"): corrida nova, com semente nova.
+static const float DEMO_DEATH_TRAIN_S = 50.0f;
+static bool  g_DemoDeathJumped = false;
+static float g_DemoDeathY = -1.0f;
+
+static void SetupDemoDeath()
+{
+    DemoPrepare(0.0f, 90.0f);
+    g_Game.obstacles.push_back(g_Game.MakeObstacle(ObstacleType::TRAIN, 0, DEMO_DEATH_TRAIN_S));
+    DemoCoinRow(0, 10.0f, 10);
+}
+
+static void Hook_DemoDeath()
+{
+    DemoNoMovingTrains();
+    const Player& p = g_Game.player;
+    if (g_Game.mode == GameMode::PLAYING && !g_DemoDeathJumped)
+    {
+        const float front = g_Game.MakeObstacle(ObstacleType::TRAIN, 0, DEMO_DEATH_TRAIN_S).box.min.z;
+        if (front - (p.s + PLAYER_HALF_DEPTH) < p.speed * 0.15f)
+        {
+            g_Game.HandleInput(Input::JUMP);
+            g_DemoDeathJumped = true;
+        }
+    }
+    if (g_Game.mode == GameMode::GAME_OVER && g_DemoDeathY < 0.0f)
+        g_DemoDeathY = p.y;
+}
+
+static bool Check_demo_death(std::string* why)
+{
+    char buf[160];
+    if (g_Game.mode != GameMode::GAME_OVER || g_DemoDeathY < 0.3f || g_Game.coins_collected < 10)
+    {
+        snprintf(buf, sizeof(buf), "modo %d, altura na morte = %.2f m (esperava no ar), moedas = %d",
+                 (int)g_Game.mode, g_DemoDeathY, g_Game.coins_collected);
+        *why = buf;
+        return false;
+    }
+    return true;
+}
+
+static bool Check_demo_menu(std::string* why)
+{
+    if (g_Game.mode != GameMode::MENU || !Gui_ButtonOnScreen("Jogar"))
+    {
+        *why = "o jogo devia estar no menu, com o botao Jogar na tela";
+        return false;
+    }
+    return true;
+}
+
+// Acrescenta os cenários de demonstração, NA ORDEM DO DECK (é a ordem que
+// "--demo-list" e tests/run_demo.sh usam).
+static void AddDemoScenarios(std::vector<AutotestScenario>& scenarios)
+{
+    // 1. demo_menu (slide 2): menu com a vitrine do personagem; quem apresenta
+    // escolhe guri/guria, clica em "Jogar" e joga livre.
+    {
+        AutotestScenario s;
+        s.name          = "demo_menu";
+        s.duration      = 1.0f;
+        s.start_in_menu = true;
+        s.final_check   = Check_demo_menu;
+        s.steps.push_back(AutotestStep{0.9f, 0, 0, "menu"});
+        scenarios.push_back(s);
+    }
+
+    // 2. demo_curve_tunnel (slide 4): os tempos dependem da curva e do túnel
+    // da semente fixa, achados numa cópia da pista.
+    {
+        Track probe = g_Game.track;
+        TrackSegment curve, tunnel;
+        FindCurveBeforeTunnel(&probe, &curve, &tunnel);
+        const float s0 = curve.s_start - DEMO_CURVE_LEAD;
+        const float t0 = tunnel.s_start - s0, t1 = tunnel.s_start + tunnel.length - s0;
+        AutotestScenario s;
+        s.name        = "demo_curve_tunnel";
+        s.setup       = SetupDemoCurveTunnel;
+        s.frame_hook  = Hook_DemoCurveTunnel;
+        s.final_check = Check_demo_curve_tunnel;
+        s.end_pause   = true;
+        s.steps.push_back(AutotestStep{TimeToRun(DEMO_CURVE_LEAD + 8.0f), 0, 0, "curve"});
+        s.steps.push_back(AutotestStep{TimeToRun(t0 - 6.0f), 0, 0, "portal"});
+        s.steps.push_back(AutotestStep{TimeToRun(t0 + 0.6f * tunnel.length), 0, 0, "inside"});
+        s.duration = TimeToRun(t1 + DEMO_TUNNEL_TAIL);
+        s.steps.push_back(AutotestStep{s.duration - 0.05f, 0, 0, "end"});
+        scenarios.push_back(s);
+    }
+
+    // 3. demo_free_camera (slides 4 e 5).
+    {
+        AutotestScenario s;
+        s.name        = "demo_free_camera";
+        s.duration    = 2.6f;
+        s.setup       = SetupDemoFreeCamera;
+        s.frame_hook  = Hook_DemoFreeCamera;
+        s.final_check = Check_demo_free_camera;
+        s.steps.push_back(AutotestStep{0.7f, 0, 0, "chase"});
+        s.steps.push_back(AutotestStep{0.8f, GLFW_KEY_C, GLFW_PRESS, NULL});
+        s.steps.push_back(AutotestStep{0.85f, GLFW_KEY_C, GLFW_RELEASE, NULL});
+        s.steps.push_back(AutotestStep{0.9f, GLFW_KEY_SPACE, GLFW_PRESS, NULL});
+        s.steps.push_back(AutotestStep{1.6f, GLFW_KEY_SPACE, GLFW_RELEASE, NULL});
+        // 0,003 rad/px: 230 px para baixo ~ 40 graus, 120 px para a esquerda.
+        s.steps.push_back(AutotestStep{1.7f, 0, 0, NULL, -120.0f, 230.0f});
+        s.steps.push_back(AutotestStep{2.5f, 0, 0, "above"});
+        scenarios.push_back(s);
+    }
+
+    // 4. demo_ramp_roof (slide 6).
+    {
+        AutotestScenario s;
+        s.name        = "demo_ramp_roof";
+        s.setup       = SetupDemoRampRoof;
+        s.frame_hook  = Hook_DemoRampRoof;
+        s.final_check = Check_demo_ramp_roof;
+        s.end_pause   = true;
+        s.steps.push_back(AutotestStep{TimeToRun(29.0f), 0, 0, "ramp"});
+        s.steps.push_back(AutotestStep{TimeToRun(41.0f), 0, 0, "roof"});
+        s.steps.push_back(AutotestStep{TimeToRun(72.0f) - 0.05f, 0, 0, "roll"});
+        s.duration = TimeToRun(DEMO_ROOF_END_S);
+        scenarios.push_back(s);
+    }
+
+    // 5. demo_powerups_pig (slide 7): pausa quando o voo do porco acabou.
+    {
+        AutotestScenario s;
+        s.name        = "demo_powerups_pig";
+        s.setup       = SetupDemoPowerupsPig;
+        s.frame_hook  = Hook_DemoPowerupsPig;
+        s.final_check = Check_demo_powerups_pig;
+        s.end_pause   = true;
+        const float launch = TimeToRun(DEMO_PIG_S);
+        s.steps.push_back(AutotestStep{TimeToRun(10.0f) + 0.05f, 0, 0, "magnet"});
+        s.steps.push_back(AutotestStep{launch + 0.3f * PIGGY_FLIGHT_TIME, 0, 0, "pig"});
+        s.steps.push_back(AutotestStep{launch + 0.6f * PIGGY_FLIGHT_TIME, 0, 0, "pig_coins"});
+        s.duration = launch + PIGGY_FLIGHT_TIME + 0.5f;
+        scenarios.push_back(s);
+    }
+
+    // 6. demo_death (slide 8): termina no fim de jogo (Enter = corrida nova).
+    {
+        AutotestScenario s;
+        s.name        = "demo_death";
+        s.setup       = SetupDemoDeath;
+        s.frame_hook  = Hook_DemoDeath;
+        s.final_check = Check_demo_death;
+        const float hit = TimeToRun(DEMO_DEATH_TRAIN_S - 6.5f - PLAYER_HALF_DEPTH);
+        s.steps.push_back(AutotestStep{hit + 0.25f, 0, 0, "falling"});
+        s.duration = hit + 1.6f;
+        s.steps.push_back(AutotestStep{s.duration - 0.05f, 0, 0, "game_over"});
+        scenarios.push_back(s);
+    }
+}
+
 static std::vector<AutotestScenario> BuildScenarios()
 {
     std::vector<AutotestScenario> scenarios;
@@ -3539,6 +4010,9 @@ static std::vector<AutotestScenario> BuildScenarios()
         scenarios.push_back(s);
     }
 
+    // Demonstração ao vivo (apresentação final), na ordem do deck.
+    AddDemoScenarios(scenarios);
+
     return scenarios;
 }
 
@@ -3548,20 +4022,25 @@ static std::vector<AutotestScenario> BuildScenarios()
 
 static const float AUTOTEST_DT = 1.0f / 60.0f;
 
-static bool             g_Active   = false;
+static bool             g_Active   = false; // --autotest
+static bool             g_Demo     = false; // --demo (tempo real, janela fica aberta)
 static int              g_ExitCode = 0;
 static bool             g_Finished = false;
 static AutotestScenario g_Scenario;
 static size_t           g_NextStep = 0;
 
 bool  Autotest_Active()    { return g_Active; }
+bool  Autotest_DemoMode()  { return g_Demo; }
+bool  Autotest_ScriptRunning() { return (g_Active || g_Demo) && !g_Finished; }
 float Autotest_FixedDt()   { return AUTOTEST_DT; }
 
 void Autotest_Start()
 {
-    if (g_Active && g_Scenario.setup != NULL)
+    if (!g_Active && !g_Demo)
+        return;
+    if (g_Scenario.setup != NULL)
         g_Scenario.setup();
-    if (g_Active && g_Scenario.start_in_menu)
+    if (g_Scenario.start_in_menu)
         g_Game.mode = GameMode::MENU;
 }
 
@@ -3569,6 +4048,8 @@ void Autotest_Start()
 // crash do contexto...), conta como falha e avisa no mesmo formato.
 int Autotest_ExitCode()
 {
+    if (g_Demo) // fechar a janela é o jeito normal de sair de uma demo
+        return 0;
     if (g_Active && !g_Finished)
     {
         printf("E2E %s FAIL: janela fechada antes do fim\n", g_Scenario.name);
@@ -3592,7 +4073,17 @@ bool Autotest_Begin(int argc, char* argv[])
             std::exit(0);
         }
 
-        if (strcmp(argv[i], "--autotest") == 0)
+        if (strcmp(argv[i], "--demo-list") == 0)
+        {
+            for (size_t k = 0; k < scenarios.size(); ++k)
+                if (strncmp(scenarios[k].name, "demo_", 5) == 0)
+                    printf("%s\n", scenarios[k].name);
+            fflush(stdout);
+            std::exit(0);
+        }
+
+        const bool demo = strcmp(argv[i], "--demo") == 0;
+        if (demo || strcmp(argv[i], "--autotest") == 0)
         {
             const char* name = (i + 1 < argc) ? argv[i + 1] : "";
             for (size_t k = 0; k < scenarios.size(); ++k)
@@ -3600,7 +4091,13 @@ bool Autotest_Begin(int argc, char* argv[])
                 if (strcmp(scenarios[k].name, name) == 0)
                 {
                     g_Scenario = scenarios[k];
-                    g_Active   = true;
+                    g_Active   = !demo;
+                    g_Demo     = demo;
+                    if (demo)
+                    {
+                        printf("DEMO %s: roteiro de %.1f s em tempo real\n", name, g_Scenario.duration);
+                        fflush(stdout);
+                    }
                     return true;
                 }
             }
@@ -3622,6 +4119,18 @@ bool Autotest_Begin(int argc, char* argv[])
 static void Finish(GLFWwindow* window, bool ok, const std::string& why)
 {
     g_Finished = true;
+    if (g_Demo)
+    {
+        // Demo: a janela fica aberta e o controle volta para quem apresenta.
+        // O resultado do final_check só serve para o ensaio.
+        if (ok)
+            printf("DEMO %s: roteiro terminou, estado esperado OK; controle com quem apresenta\n",
+                   g_Scenario.name);
+        else
+            printf("DEMO %s: roteiro terminou, AVISO: %s\n", g_Scenario.name, why.c_str());
+        fflush(stdout);
+        return;
+    }
     g_ExitCode = ok ? 0 : 1;
     if (ok)
         printf("E2E %s OK\n", g_Scenario.name);
@@ -3689,16 +4198,22 @@ static bool DrainGlErrors(float sim_time, std::string* why)
 
 void Autotest_AfterFrame(GLFWwindow* window, float sim_time)
 {
-    if (!g_Active || g_Finished)
+    if ((!g_Active && !g_Demo) || g_Finished)
         return;
 
     std::string why;
 
     // Erros de GL gerados neste quadro (ou antes, desde o último glGetError).
+    // Na demo só avisa: a apresentação não pode cair por isso.
     if (!DrainGlErrors(sim_time, &why))
     {
-        Finish(window, false, why);
-        return;
+        if (!g_Demo)
+        {
+            Finish(window, false, why);
+            return;
+        }
+        printf("DEMO %s: AVISO: %s\n", g_Scenario.name, why.c_str());
+        fflush(stdout);
     }
 
     if (g_Scenario.frame_hook != NULL)
@@ -3718,7 +4233,7 @@ void Autotest_AfterFrame(GLFWwindow* window, float sim_time)
             Finish(window, false, std::string("botao \"") + step.click + "\" nao esta na tela");
             return;
         }
-        if (step.screenshot != NULL && !SaveScreenshot(window, step.screenshot, &why))
+        if (step.screenshot != NULL && !g_Demo && !SaveScreenshot(window, step.screenshot, &why))
         {
             Finish(window, false, why);
             return;
@@ -3734,6 +4249,9 @@ void Autotest_AfterFrame(GLFWwindow* window, float sim_time)
             Finish(window, false, why);
             return;
         }
+        // Fim do roteiro de uma demo: pausa esperando quem apresenta.
+        if (g_Scenario.end_pause && g_Game.mode == GameMode::PLAYING)
+            PauseRun(window);
         // Passos com tempo além da duração nunca rodariam: erro no cenário.
         if (g_NextStep < g_Scenario.steps.size())
         {

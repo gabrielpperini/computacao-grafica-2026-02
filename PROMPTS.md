@@ -470,3 +470,20 @@ com as locations 3/4, `skinned`, `bone_matrices` e `MAX_BONES`, caixa de colisã
 só visual, exemplo de nome de objeto do `CLAUDE.md`), copiado em `docs/prompts/animacao-esqueletica-final-fixes.md`.
 
 **Gerado:** `src/main.cpp`, `src/player_pose.cpp`, `CLAUDE.md`.
+
+## 2026-12-07 — Apresentação final: deck, cenários de demo ao vivo e roteiros
+
+**Ferramenta:** Claude Code (Claude Opus 5.5)
+
+**Prompt:** pedido em 4 partes (levantamento dos requisitos para a apresentação, deck de slides com screenshots
+reais, cenários de demo ao vivo com uma flag `--demo` e um script, roteiro de fala em duas versões) e a
+resposta da dupla à proposta, copiados em `docs/prompts/apresentacao-final.md`.
+
+**Gerado:** `include/autotest.h`, `src/autotest.cpp` (modo `--demo`/`--demo-list`, campo `end_pause`,
+`DodgeBarrierAhead` extraído do piloto da `marathon`, cenários `demo_menu`, `demo_curve_tunnel`,
+`demo_free_camera`, `demo_ramp_roof`, `demo_powerups_pig`, `demo_death`), `src/main.cpp` (dt fixo só no
+`--autotest`, janela maximizada na demo, foco ignorado durante o roteiro), `tests/run_demo.sh`,
+`docs/apresentacao/roteiro-completo.md`, `docs/apresentacao/roteiro-topicos.md`, `CLAUDE.md`. O deck é um
+artifact fora do repositório. Não toca em `README.md` nem em `SPEC.md`; a análise crítica do uso de IA ficou
+como lacuna para a dupla.
+
