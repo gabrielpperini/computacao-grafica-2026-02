@@ -136,23 +136,20 @@ Deck: https://claude.ai/artifact/ArZHWCZMndh1ddtqHjMpWv
 
 *(Apertar Enter: corrida nova, com pista nova. Jogar enquanto fala, se der.)*
 
-## 9. Testes — 0:40
-
-> Como separamos a lógica do desenho, conseguimos testar bastante: são 190 testes de lógica com assert,
-> por exemplo garantindo que o gerador sempre deixa uma faixa passável. Também temos 49 cenários de ponta a
-> ponta, que rodam o executável de verdade com teclas injetadas, tiram screenshots e checam erros de
-> OpenGL; seis deles são exatamente as demos que vocês acabaram de ver. O cenário mais pesado roda em 11
-> milissegundos por quadro, e o teste falha se passar de 16.
-
-## 10. Uso de IA — 0:40
+## 9. Uso de IA e testes — 1:20
 
 > A ferramenta de IA que usamos foi o Claude Code. Ele ajudou no planejamento, com o plano de implementação
 > em fases a partir da especificação; na escrita do código da pista, das colisões, das câmeras, dos shaders,
-> das partículas e da animação esquelética; no script que gera os modelos procedurais; nos testes de lógica
-> e de ponta a ponta; na depuração e revisão, achando bugs de colisão, Z-fighting e build; e na preparação
-> desta apresentação, com as demos ao vivo e o deck.
+> das partículas e da animação esquelética; no script que gera os modelos procedurais; na depuração, achando
+> bugs de colisão, Z-fighting e build; e na preparação desta apresentação, com as demos e o deck.
 
-## 11. Encerramento — 0:20
+> E foi por causa da IA que criamos os testes: eles existem para ela não alucinar nem quebrar código que já
+> funcionava. Uma mudança só entrava com tudo passando. Como a lógica não depende de OpenGL, são 190 testes
+> com assert que rodam sem janela, por exemplo garantindo que o gerador sempre deixa uma faixa passável. E
+> 49 cenários de ponta a ponta rodam o executável de verdade, com teclas injetadas, screenshots e checagem
+> de erros de OpenGL; seis deles são exatamente as demos que vocês acabaram de ver.
+
+## 10. Encerramento — 0:20
 
 > Esse foi o Rail Rush. Obrigado, e ficamos à disposição para perguntas.
 

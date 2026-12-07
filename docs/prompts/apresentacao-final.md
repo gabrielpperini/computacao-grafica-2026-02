@@ -94,3 +94,9 @@ depois pode seguir
 > na parte de uso de IA coloca só a IA que foi usada que foi o claude code, nao coloca quantidades nem nada, só fala no que ela ajudou
 
 Slide 10 do deck e seção 10 dos dois roteiros: só a ferramenta (Claude Code) e onde ajudou; sem números de commits nem espaço para análise crítica.
+
+## Testes junto com IA (2026-12-07)
+
+> quero que tu coloque a parte de testes junto com IA pq os testes foram criados pra ia nao entrar em alucinacao ou quebrar outro codigo
+
+O slide de testes saiu do deck e virou a coluna "Por que os testes" do slide de IA (10 slides no total); nos roteiros, as seções 9 e 10 viraram "9. Uso de IA e testes" (1:20).

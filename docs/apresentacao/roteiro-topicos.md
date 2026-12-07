@@ -15,9 +15,8 @@ Deck: https://claude.ai/artifact/ArZHWCZMndh1ddtqHjMpWv · demos: `bash tests/ru
 | 6 | Colisões | 1:10 | 4 `demo_ramp_roof` |
 | 7 | Bézier e partículas | 1:00 | 5 `demo_powerups_pig` |
 | 8 | Animação esquelética e GUI | 1:10 | 6 `demo_death` |
-| 9 | Testes | 0:40 | — |
-| 10 | Uso de IA | 0:40 | — |
-| 11 | Encerramento | 0:20 | — |
+| 9 | Uso de IA e testes | 1:20 | — |
+| 10 | Encerramento | 0:20 | — |
 
 ## 1. Capa — 0:20
 - Nomes da dupla; Rail Rush; OpenGL 3.3, matrizes/câmeras/colisões próprias.
@@ -33,7 +32,7 @@ Deck: https://claude.ai/artifact/ArZHWCZMndh1ddtqHjMpWv · demos: `bash tests/ru
 - Lógica sem OpenGL: track, game, collisions, camera, bezier, particles, skeleton.
 - Só main.cpp e shaders desenham.
 - Coordenadas de pista (lateral, altura, s): colisão "em linha reta", desenho converte para o mundo.
-- Consequência: dá para testar sem janela (gancho para o slide 9).
+- Consequência: dá para testar sem janela (gancho para o slide 9, IA e testes).
 
 ## 4. Matrizes e câmeras — 1:30 · `demo_curve_tunnel` → `demo_free_camera`
 - Matrix_Camera_View, Matrix_Perspective, Matrix_Orthographic; nenhuma função de matriz da GLM/GLU.
@@ -71,17 +70,17 @@ Deck: https://claude.ai/artifact/ArZHWCZMndh1ddtqHjMpWv · demos: `bash tests/ru
 - Demo (~5 s): bate no trem no ar → animação de morte → janela de fim de jogo.
 - Extra 2, GUI (ImGui): menu, escolha de personagem, pausa, HUD, fim de jogo. Enter = corrida nova.
 
-## 9. Testes — 0:40
-- 190 testes de lógica com assert (ex.: sempre há faixa passável).
-- 49 cenários E2E no executável real (teclas injetadas, screenshots, glGetError); 6 são as demos de hoje.
-- Cenário mais pesado: 11 ms por quadro (Mac, build de depuração); teste falha acima de 16 ms.
-
-## 10. Uso de IA — 0:40
-- Ferramenta: Claude Code (só ela; sem números).
+## 9. Uso de IA e testes — 1:20
+- Ferramenta: Claude Code (só ela; sem números de commits).
 - Ajudou em: planejamento (plano em fases), código (pista, colisões, câmeras, shaders, partículas, animação
-  esquelética), modelos procedurais, testes de lógica e E2E, depuração e revisão, demos e deck.
+  esquelética), modelos procedurais, depuração (colisão, Z-fighting, build), demos e deck.
+- Os testes foram criados por causa da IA: para ela não alucinar nem quebrar o que já funcionava; mudança só
+  entrava com tudo passando.
+- 190 testes de lógica com assert, sem janela (ex.: sempre há faixa passável).
+- 49 cenários E2E no executável real (teclas injetadas, screenshots, glGetError); 6 são as demos de hoje.
+- Se perguntarem: cenário mais pesado em 11 ms por quadro, falha acima de 16 ms.
 
-## 11. Encerramento — 0:20
+## 10. Encerramento — 0:20
 - Agradecer; perguntas.
 
 ## Plano B
