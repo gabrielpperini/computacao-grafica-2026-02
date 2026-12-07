@@ -460,3 +460,13 @@ sem push nem PR, fatos e limitações a documentar, menções obsoletas a remove
 com as locations 3/4, `skinned`, `bone_matrices` e `MAX_BONES`, caixa de colisão, assets, GUI, controles, cenário
 `character_select`, limitações, áreas não editadas), `docs/PLANO-IMPLEMENTACAO.md` (Tarefa 7.4). Não toca em
 `README.md` nem em `SPEC.md`.
+
+## 2026-12-07 — Animação esquelética: ajustes finais da revisão
+
+**Ferramenta:** Claude Code (Claude Sonnet 5.5)
+
+**Prompt:** quatro ajustes pequenos da revisão final (valor genérico inteiro padrão para o atributo 3
+`bone_ids`, comentário sobre o limite de `MAX_BONES`, comentário de que o ajuste ao chão em `player_pose.cpp` é
+só visual, exemplo de nome de objeto do `CLAUDE.md`), copiado em `docs/prompts/animacao-esqueletica-final-fixes.md`.
+
+**Gerado:** `src/main.cpp`, `src/player_pose.cpp`, `CLAUDE.md`.

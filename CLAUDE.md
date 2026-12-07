@@ -393,7 +393,7 @@ LoadObjToScene("../../data/x.obj", merge_as = NULL)
 ```
 
 A chave de `g_VirtualScene` é o **nome do objeto dentro do arquivo OBJ** (`coin`,
-`barrier_low`, `torso`, `the_cube`...), não o nome do arquivo — **exceto** com `merge_as`: todos os
+`barrier_low`, `the_cube`...), não o nome do arquivo — **exceto** com `merge_as`: todos os
 shapes do arquivo viram um único objeto com esse nome (usado nos modelos da Kenney, que repetem o
 nome do grupo e usam nomes genéricos como `wheels-front` em vários arquivos: `train_front`,
 `building_a`, `lamp_post`...). Use `FindSceneObject()`/`ObjectSize()`, que

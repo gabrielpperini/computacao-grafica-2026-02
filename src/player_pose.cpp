@@ -68,6 +68,8 @@ int DominantJoint(const SkinnedMeshData& m, size_t v)
     return m.joints[4 * v + best];
 }
 
+// Só posiciona o DESENHO no chão (visual); não é teste de interseção de jogo
+// (esses ficam em src/collisions.cpp).
 // Menor y dos vértices posados (skinning na CPU, a mesma soma ponderada do
 // shader) entre os índices de `verts`, ou de todos se `verts` for NULL.
 float LowestVertex(const SkinnedMeshData& m, const Pose& p, const std::vector<int>* verts)
@@ -277,6 +279,7 @@ void ComputePlayerPose(const SkinnedMeshData& mesh, const PlayerClips& c, const 
         }
     }
 
+    // (Só assenta o desenho no chão; não é colisão de jogo: veja src/collisions.cpp.)
     // As misturas (slerp nas juntas, lerp no lift) podem baixar um pouco os
     // pés entre duas poses que estavam no chão: a pose misturada também não
     // entra no chão. Antes da cambalhota, que posiciona a bola por conta própria.

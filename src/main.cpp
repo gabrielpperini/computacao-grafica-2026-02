@@ -320,6 +320,9 @@ int g_PlayerCharacter = PLAYER_CHARACTER_GURI;
 // Juntas enviadas ao shader (bone_matrices[MAX_BONES]). Como MAX_SHADER_TUNNELS,
 // o valor só existe aqui: LoadShader() insere o #define nos shaders.
 const int MAX_BONES = 32;
+// O vertex shader usa ~180 slots de vec4 em uniforms (128 só dos ossos) e o mínimo
+// do GL 3.3 é 256 vec4 (1024 componentes): não suba MAX_BONES para 64 sem conferir
+// GL_MAX_VERTEX_UNIFORM_COMPONENTS.
 void LoadPlayerCharacter(int index, const char* glb_path);
 
 const float FIELD_OF_VIEW = 3.141592f / 3.0f; // campo de visão vertical da projeção
@@ -704,6 +707,13 @@ int main(int argc, char* argv[])
     // para renderização. Veja slides 180-200 do documento Aula_03_Rendering_Pipeline_Grafico.pdf.
     //
     LoadShadersFromFiles();
+
+    // Os VAOs sem esqueleto deixam o atributo 3 (uvec4 bone_ids, lido só com
+    // skinned != 0) desligado, então o shader lê o valor genérico, que por padrão
+    // é de ponto flutuante: indefinido para uma entrada inteira em drivers rígidos.
+    // O valor genérico é estado do contexto (não do programa): basta pôr uma vez,
+    // e a recarga dos shaders com R não o desfaz.
+    glVertexAttribI4ui(3, 0, 0, 0, 0);
 
     // Framebuffer e textura de profundidade das sombras do sol.
     CreateShadowMap();
