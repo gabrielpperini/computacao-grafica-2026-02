@@ -541,6 +541,9 @@ GLint g_tunnel_forward_uniform;
 GLint g_tunnel_shape_uniform;
 GLint g_fog_color_uniform;
 GLint g_fog_params_uniform;
+GLint g_sun_disc_direction_uniform;   // direção do disco do sol desenhado no céu
+GLint g_sun_disc_params_uniform;      // raios angulares do disco e do halo, brilho do halo
+GLint g_sky_zenith_color_uniform;     // cor do céu no alto (gradiente do horizonte até ela)
 GLint g_ambient_ground_color_uniform; // luz indireta vinda do chão
 GLint g_sky_fill_color_uniform;       // luz espalhada pelo céu (lado oposto ao sol)
 GLint g_shadow_matrix_uniform;        // mundo -> [0,1]^3 do shadow map
@@ -590,12 +593,26 @@ const int MAX_SHADER_TUNNELS = 4;
 // volume, iluminada pelo sol, sem "piscar" por erro de arredondamento; o vão
 // dos portais (antes um anel claro de 1 m) fica na sombra.
 const float TUNNEL_SHADOW_PORTAL_EXTENSION = TUNNEL_PORTAL_DEPTH - 0.05f; // m
-// Cor do céu: fundo (glClearColor) e cor da névoa, em espaço de exibição.
-const glm::vec3 SKY_COLOR = glm::vec3(0.53f, 0.75f, 0.95f);
+// Cor do céu no horizonte: fundo (glClearColor) e cor-base da névoa, em espaço
+// de exibição. O céu desenhado (DrawSky) é um gradiente dela até
+// SKY_ZENITH_COLOR no alto, com o sol.
+const glm::vec3 SKY_COLOR        = glm::vec3(0.66f, 0.82f, 0.96f);
+const glm::vec3 SKY_ZENITH_COLOR = glm::vec3(0.30f, 0.54f, 0.90f);
 // Névoa por distância da câmera: começa em FOG_START e cobre tudo em FOG_END,
 // antes do fim do cenário gerado (SPAWN_AHEAD = 150 m à frente do jogador).
 const float FOG_START = 90.0f;  // m
 const float FOG_END   = 145.0f; // m
+// Sol desenhado no céu (DrawSky): mesmo azimute de SUN_DIRECTION (as sombras
+// apontam para o lado oposto a ele), mas mais baixo que a luz: a 47° de
+// elevação ele nunca entraria no quadro da câmera de perseguição, que vê só até
+// ~16° acima do horizonte.
+const float SUN_DISC_ELEVATION  = 0.22f;   // rad (~13°)
+const float SUN_DISC_RADIUS     = 0.035f;  // rad (~2°): raio angular do disco
+const float SUN_HALO_RADIUS     = 0.30f;   // rad (~17°): onde o halo some
+const float SUN_HALO_STRENGTH   = 0.35f;   // quanto o halo clareia o céu no centro
+const float SKY_DRAW_DISTANCE   = 200.0f;  // m (dentro do far plane)
+glm::vec4 SunDiscDirection();
+void DrawSky(const glm::mat4& view, const glm::vec4& camera_position, float fov, float aspect);
 const glm::vec3 GRAVEL_TINT      = glm::vec3(0.95f, 0.90f, 0.85f); // brita um pouco mais quente
 const glm::vec3 STONE_WALL_TINT  = glm::vec3(1.00f, 1.00f, 1.00f); // muros de pedra
 // Abóbada do túnel (pedra): UV do OBJ em metros / 2; VAULT_UV_SCALE < 1 deixa
@@ -1097,6 +1114,12 @@ int main(int argc, char* argv[])
         // no túnel, os pontos dentro dele ficam sem névoa; veja o shader).
         glUniform3f(g_fog_color_uniform, SKY_COLOR.x, SKY_COLOR.y, SKY_COLOR.z);
         glUniform3f(g_fog_params_uniform, FOG_START, FOG_END, g_TunnelDimming);
+        {
+            const glm::vec4 sd = SunDiscDirection();
+            glUniform3f(g_sun_disc_direction_uniform, sd.x, sd.y, sd.z);
+            glUniform3f(g_sun_disc_params_uniform, SUN_DISC_RADIUS, SUN_HALO_RADIUS, SUN_HALO_STRENGTH);
+            glUniform3f(g_sky_zenith_color_uniform, SKY_ZENITH_COLOR.x, SKY_ZENITH_COLOR.y, SKY_ZENITH_COLOR.z);
+        }
 
         // Listas do trecho visível e faixas dinâmicas (chão, dormentes, trilhos
         // e muros): montadas uma vez por quadro e usadas nos dois passes abaixo.
@@ -1202,6 +1225,9 @@ int main(int argc, char* argv[])
         {
             glUniform4f(g_shadow_params_uniform, 0.0f, 0.0f, 0.0f, 0.0f);
         }
+
+        // Céu (gradiente + sol): primeiro, sem z-buffer (todo o resto o cobre).
+        DrawSky(view, pose.position, field_of_view, g_ScreenRatio);
 
         // Passe normal. Túneis: instâncias do módulo de abóbada (a cada 4 m) e
         // dos dois portais, mais as luminárias emissivas do teto. São desenhados ANTES do chão, dos
@@ -2151,6 +2177,55 @@ void DrawParticles(const glm::mat4& view)
     glDisable(GL_BLEND);
 }
 
+// Direção (mundo, unitária) do centro do sol desenhado: o azimute de
+// SUN_DIRECTION com a elevação SUN_DISC_ELEVATION.
+glm::vec4 SunDiscDirection()
+{
+    const glm::vec4 flat(SUN_DIRECTION.x, 0.0f, SUN_DIRECTION.z, 0.0f);
+    const glm::vec4 h = flat / norm(flat);
+    return std::cos(SUN_DISC_ELEVATION) * h +
+           glm::vec4(0.0f, std::sin(SUN_DISC_ELEVATION), 0.0f, 0.0f);
+}
+
+// Céu: um quad (o mesmo das partículas) perpendicular à direção de visão, a
+// SKY_DRAW_DISTANCE à frente da câmera, montado com os eixos da câmera tirados
+// da view (como em DrawParticles) e grande o bastante para cobrir o quadro
+// inteiro (campo de visão vertical fov, razão de aspecto aspect, com folga).
+// O fragment shader (object_id == SUN) pinta cada fragmento pela DIREÇÃO dele
+// vista da câmera: gradiente horizonte -> zênite, halo e disco do sol.
+// Desenhado antes dos opacos com o teste de profundidade desligado e sem
+// escrever no z-buffer: tudo o que vem depois fica na frente dele.
+void DrawSky(const glm::mat4& view, const glm::vec4& camera_position, float fov, float aspect)
+{
+    const glm::vec4 right(view[0][0], view[1][0], view[2][0], 0.0f);
+    const glm::vec4 up(view[0][1], view[1][1], view[2][1], 0.0f);
+    const glm::vec4 back(view[0][2], view[1][2], view[2][2], 0.0f);
+    const float half_h = SKY_DRAW_DISTANCE * std::tan(0.5f * fov) * 1.2f;
+    const float half_w = half_h * std::max(aspect, 0.1f);
+
+    glm::mat4 model(1.0f);
+    model[0] = right * (2.0f * half_w);
+    model[1] = up * (2.0f * half_h);
+    model[2] = back;
+    model[3] = camera_position - SKY_DRAW_DISTANCE * back;
+    model[3].w = 1.0f;
+
+    glDisable(GL_DEPTH_TEST);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_CULL_FACE);
+    glUniform1i(g_object_id_uniform, SUN);
+    glUniform1i(g_uv_mode_uniform, UV_OBJ);
+    glUniform1f(g_uv_scale_uniform, 1.0f);
+    glUniform1i(g_shading_mode_uniform, 0);
+    glUniformMatrix4fv(g_model_uniform, 1, GL_FALSE, glm::value_ptr(model));
+    glBindVertexArray(g_ParticleQuadVAO);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glBindVertexArray(0);
+    glEnable(GL_CULL_FACE);
+    glDepthMask(GL_TRUE);
+    glEnable(GL_DEPTH_TEST);
+}
+
 // Semente de uma corrida nova (Revisão final, item 1): relógio do sistema,
 // relógio de alta resolução da GLFW e um contador, misturados. Duas corridas
 // seguidas nunca repetem a pista/os obstáculos, mesmo no mesmo segundo.
@@ -2910,6 +2985,9 @@ void LoadShadersFromFiles()
     g_tunnel_shape_uniform         = glGetUniformLocation(g_GpuProgramID, "tunnel_shape");
     g_fog_color_uniform            = glGetUniformLocation(g_GpuProgramID, "fog_color");
     g_fog_params_uniform           = glGetUniformLocation(g_GpuProgramID, "fog_params");
+    g_sun_disc_direction_uniform   = glGetUniformLocation(g_GpuProgramID, "sun_disc_direction");
+    g_sun_disc_params_uniform      = glGetUniformLocation(g_GpuProgramID, "sun_disc_params");
+    g_sky_zenith_color_uniform     = glGetUniformLocation(g_GpuProgramID, "sky_zenith_color");
     g_ambient_ground_color_uniform = glGetUniformLocation(g_GpuProgramID, "ambient_ground_color");
     g_sky_fill_color_uniform       = glGetUniformLocation(g_GpuProgramID, "sky_fill_color");
     g_shadow_matrix_uniform        = glGetUniformLocation(g_GpuProgramID, "shadow_matrix");

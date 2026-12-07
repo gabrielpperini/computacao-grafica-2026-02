@@ -49,6 +49,7 @@ const int LAMP              = 17; // cabeça emissiva do poste de luz
 const int LAMP_POLE         = 18; // haste do poste de luz
 const int SLEEPER           = 19; // dormentes de madeira sob os trilhos
 const int WALL              = 20; // muros de pedra e paredes dos prédios de tijolo
+const int SUN               = 21; // disco do sol com halo no céu (billboard, não iluminado)
 
 const int UV_OBJ        = 0; // UV vindas do arquivo OBJ
 const int UV_PLANAR_XZ  = 1; // Projeção planar em XZ do mundo
@@ -259,6 +260,78 @@ uniform int shadow_pass;
 uniform vec3 fog_color;
 uniform vec3 fog_params;
 
+// Céu: gradiente de fog_color (horizonte) até sky_zenith_color (alto) e o
+// sol: sun_disc_direction = direção (mundo, unitária) do centro do disco e
+// sun_disc_params = (raio angular do disco, raio angular do halo, brilho do
+// halo), em radianos. SkyColor(dir) = gradiente + halo, a cor do céu na
+// direção dir; vale para o quad do céu (object_id == SUN, que soma o disco) e
+// para a névoa (o objeto enevoado some no céu que está atrás dele, sem deixar
+// "buraco" no gradiente nem no halo).
+uniform vec3 sun_disc_direction;
+uniform vec3 sun_disc_params;
+uniform vec3 sky_zenith_color;
+const vec3 SUN_HALO_COLOR = vec3(1.00, 0.92, 0.70);
+const vec3 SUN_CORE_COLOR = vec3(1.00, 0.98, 0.88);
+float SunAngle(vec3 dir)
+{
+    return acos(clamp(dot(dir, sun_disc_direction), -1.0, 1.0));
+}
+float SunGlow(float angle)
+{
+    float h = 1.0 - smoothstep(0.0, sun_disc_params.y, angle);
+    return sun_disc_params.z * h * h;
+}
+// Nuvens procedurais: ruído de valor 2D (hash dos cantos da célula,
+// interpolação suave) somado em 5 oitavas (fbm), avaliado no ponto em que o
+// raio da câmera cruza um plano de nuvens horizontal: (dir.x, dir.z)/dir.y.
+// Perto do horizonte o plano é visto muito de lado (o ruído vira listras e
+// "pisca"), então as nuvens somem perto de 1° de elevação.
+float CloudHash(vec2 c)
+{
+    return fract(sin(dot(c, vec2(127.1, 311.7))) * 43758.5453);
+}
+float CloudNoise(vec2 x)
+{
+    vec2 i = floor(x);
+    vec2 f = fract(x);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(CloudHash(i), CloudHash(i + vec2(1.0, 0.0)), u.x),
+               mix(CloudHash(i + vec2(0.0, 1.0)), CloudHash(i + vec2(1.0, 1.0)), u.x), u.y);
+}
+float CloudFbm(vec2 x)
+{
+    float v = 0.0;
+    float a = 0.5;
+    for (int k = 0; k < 5; ++k)
+    {
+        v += a * CloudNoise(x);
+        x = mat2(1.6, 1.2, -1.2, 1.6) * x;   // gira e escala entre as oitavas
+        a *= 0.5;
+    }
+    return v;
+}
+const vec3 CLOUD_LIT_COLOR   = vec3(1.00, 0.99, 0.96);
+const vec3 CLOUD_SHADE_COLOR = vec3(0.72, 0.78, 0.88);
+vec3 SkyColor(vec3 dir, float sun_angle)
+{
+    float up = smoothstep(0.0, 0.65, dir.y);  // derivada 0 no horizonte: sem emenda com a névoa do chão
+    float glow = SunGlow(sun_angle);
+    vec3 sky = mix(fog_color, sky_zenith_color, up) + SUN_HALO_COLOR * glow;
+
+    float fade = smoothstep(0.015, 0.12, dir.y);
+    if ( fade <= 0.0 )
+        return sky;
+    vec2 uv = dir.xz / dir.y * 0.9;
+    float d = CloudFbm(uv);
+    float cover = smoothstep(0.44, 0.72, d) * fade;
+    if ( cover <= 0.0 )
+        return sky;
+    // Mais espessa = mais escura por baixo; contra o sol a borda brilha.
+    float thick = smoothstep(0.55, 0.95, d);
+    vec3 cloud = mix(CLOUD_LIT_COLOR, CLOUD_SHADE_COLOR, thick) + SUN_HALO_COLOR * glow * 0.8;
+    return mix(sky, cloud, cover * 0.92);
+}
+
 void main()
 {
     if ( shadow_pass == 1 )
@@ -280,6 +353,21 @@ void main()
         vec3 c = material_kd_tint * (0.9 + 0.8 * core);
         color.rgb = pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
         color.a = glow * particle_alpha;
+        return;
+    }
+
+    // Céu: quad que cobre a tela, desenhado antes de todo o resto (sem
+    // z-buffer; qualquer objeto o cobre). A cor é calculada pela DIREÇÃO do
+    // fragmento vista da câmera, não pela UV: gradiente + halo + disco do sol
+    // com borda suave. Já em espaço de exibição, como fog_color (sem gamma).
+    if ( object_id == SUN )
+    {
+        vec3 dir = normalize(position_world.xyz - camera_position.xyz);
+        float a = SunAngle(dir);
+        float disc = 1.0 - smoothstep(sun_disc_params.x * 0.85, sun_disc_params.x, a);
+        vec3 sky = SkyColor(dir, a);
+        color.rgb = mix(sky, SUN_CORE_COLOR, disc);
+        color.a = 1.0;
         return;
     }
 
@@ -416,6 +504,10 @@ void main()
     float fog = smoothstep(fog_params.x, fog_params.y, vlen);
     if ( fog > 0.0 && fog_params.z > 0.0 )
         fog *= mix(1.0, SkyVisibility(p.xyz), fog_params.z);
-    color.rgb = mix(color.rgb, fog_color, fog);
+    if ( fog > 0.0 )
+    {
+        vec3 dir = (p.xyz - camera_position.xyz) / max(vlen, 1e-6);
+        color.rgb = mix(color.rgb, SkyColor(dir, SunAngle(dir)), fog);
+    }
 } 
 

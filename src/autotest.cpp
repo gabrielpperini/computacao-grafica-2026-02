@@ -78,6 +78,7 @@ extern FreeCamera g_FreeCamera;
 extern bool g_KeyHeld[];
 extern float g_TunnelDimming;
 extern int g_ShadowMapSize;
+glm::vec4 SunDiscDirection();
 // Partículas da coleta (main.cpp).
 extern ParticleSystem g_Particles;
 extern JumpAnim g_JumpAnim;
@@ -277,6 +278,47 @@ static bool Check_shadows(std::string* why)
         return false;
     }
     return Check_showcase(why);
+}
+
+// sky_sun: céu em gradiente com o sol. A câmera livre é posta pelo hook 10 m
+// acima do jogador olhando para o sol (foto "sun") e depois mais para o alto,
+// com o sol no canto de baixo (foto "zenith"); confere que ficou na câmera
+// livre até o fim e que o sol desenhado está acima do horizonte.
+static int g_SkyFrame = 0;
+static bool g_SkyPosed = false;
+
+static void Hook_sky_sun()
+{
+    ++g_SkyFrame;
+    if (g_Game.mode != GameMode::FREE_CAMERA)
+        return;
+    const float t = g_SkyFrame * Autotest_FixedDt();
+    const glm::vec4 sun = SunDiscDirection();
+    const TrackFrame f = g_Game.track.FrameAt(g_Game.player.s);
+    CameraPose pose;
+    pose.position = f.position + glm::vec4(0.0f, 10.0f, 0.0f, 0.0f);
+    pose.view_vector = sun;
+    if (t > 0.6f)
+        pose.view_vector = sun + glm::vec4(0.0f, 0.5f, 0.0f, 0.0f);
+    pose.up = glm::vec4(0.0f, 1.0f, 0.0f, 0.0f);
+    g_FreeCamera.StartAt(pose);
+    g_SkyPosed = true;
+}
+
+static bool Check_sky_sun(std::string* why)
+{
+    if (!g_SkyPosed || g_Game.mode != GameMode::FREE_CAMERA)
+    {
+        *why = "camera livre nao foi posta olhando para o sol";
+        return false;
+    }
+    const glm::vec4 sun = SunDiscDirection();
+    if (sun.y <= 0.05f || std::fabs(sun.x * sun.x + sun.y * sun.y + sun.z * sun.z - 1.0f) > 1e-3f)
+    {
+        *why = "direcao do sol desenhado invalida (abaixo do horizonte ou nao unitaria)";
+        return false;
+    }
+    return true;
 }
 
 // powerups (Tarefa 5.2): ímã, multiplicador e tênis em fila na faixa do
@@ -3402,6 +3444,21 @@ static std::vector<AutotestScenario> BuildScenarios()
         s.steps.push_back(AutotestStep{0.1f, 0, 0, "run"});
         s.steps.push_back(AutotestStep{0.3f, GLFW_KEY_UP, GLFW_PRESS, NULL});
         s.steps.push_back(AutotestStep{0.75f, 0, 0, "jump"});
+        scenarios.push_back(s);
+    }
+
+    // sky_sun: céu em gradiente e sol vistos pela câmera livre (Hook_sky_sun).
+    {
+        AutotestScenario s;
+        s.name        = "sky_sun";
+        s.duration    = 1.0f;
+        s.final_check = Check_sky_sun;
+        s.setup       = SetupNoSpawn;
+        s.frame_hook  = Hook_sky_sun;
+        s.steps.push_back(AutotestStep{0.1f, GLFW_KEY_C, GLFW_PRESS, NULL});
+        s.steps.push_back(AutotestStep{0.12f, GLFW_KEY_C, GLFW_RELEASE, NULL});
+        s.steps.push_back(AutotestStep{0.5f, 0, 0, "sun"});
+        s.steps.push_back(AutotestStep{0.9f, 0, 0, "zenith"});
         scenarios.push_back(s);
     }
 

@@ -507,3 +507,19 @@ problema é que os predios do fundo ficam escuros tambem que nao deveria, analis
 
 **Gerado:** `src/main.cpp` (o escurecimento do túnel passa dos uniforms globais de sol/ambiente para
 `tunnel_shape.w`, que só vale dentro do túnel), `include/scenery.h` (remove `TUNNEL_SUN_FACTOR`), `CLAUDE.md`.
+
+## 2026-12-07 — Sol e nuvens no céu
+
+**Ferramenta:** Claude Code (Claude Opus 5.5)
+
+**Prompts:**
+
+> adiciona um sol pra nao ficar um céu vazio
+
+> adiciona nuvens tb
+
+**Gerado:** céu desenhado (`DrawSky` em `main.cpp`: quad perpendicular à visão, antes dos opacos, sem z-buffer,
+`object_id == SUN`) com gradiente horizonte → zênite, sol (disco + halo no azimute de `SUN_DIRECTION`, a ~13° de
+elevação para entrar no quadro) e nuvens procedurais (fbm de ruído de valor projetado num plano) em `SkyColor()` do
+fragment shader, usada também pela névoa; uniforms `sun_disc_direction`, `sun_disc_params`, `sky_zenith_color`;
+cenário E2E `sky_sun`; `CLAUDE.md` atualizado.

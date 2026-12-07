@@ -268,7 +268,7 @@ Cenários atuais: `smoke`, `lane_jump_roll` (faixa, pulo, rolamento; sem spawn),
 (60 s de corrida; sem spawn), `obstacle_types` (close-up de cada obstáculo e das moedas),
 `coins` (fileira de boas-vindas coletada), `lighting` (Blinn-Phong com spawn), `showcase`
 (arranjo fixo com um exemplar de cada obstáculo, 2 trens e moedas, + foto do pulo — imagem para
-o README/vídeo), `shadows` (mesmo arranjo; confere que o shadow map foi criado e fotografa as sombras
+o README/vídeo), `sky_sun` (câmera livre olhando para o sol e para o alto: gradiente, sol e nuvens), `shadows` (mesmo arranjo; confere que o shadow map foi criado e fotografa as sombras
 correndo e no pulo), `powerups` (ímã + x2 + tênis + cofrinho postos na faixa do jogador, moedas só nas faixas vizinhas:
 confere que o ímã as coleta, que valem 20 pontos com o x2 e 10 depois que expira, e que o pulo
 com tênis é > 1.8x o comum; fotos com o HUD de tempos), `game_over` (bate sem entrada) e `restart` /
@@ -461,7 +461,7 @@ Três pontos precisam ser mantidos em sincronia manualmente:
   iluminação (`sun_direction`, `sun_color`, `ambient_color`, `num_point_lights`, `point_light_position[8]`,
   `point_light_color[8]`, `shading_mode`, `material_kd_tint`, `material_ks`, `material_q`, `material_emissive`,
   e dos túneis: `num_tunnels`, `tunnel_start[4]`, `tunnel_forward[4]`, `tunnel_shape`; da névoa:
-  `fog_color`, `fog_params`; das sombras e da luz indireta: `ambient_ground_color`, `sky_fill_color`,
+  `fog_color`, `fog_params`; do céu: `sun_disc_direction`, `sun_disc_params`, `sky_zenith_color`; das sombras e da luz indireta: `ambient_ground_color`, `sky_fill_color`,
   `shadow_matrix`, `shadow_params`, `shadow_pass`, sampler `shadow_map` na unidade 1; do *skinning*:
   `skinned` (0/1) e `bone_matrices[MAX_BONES]`) têm seus
   locations cacheados nos globais `g_*_uniform` em `LoadShadersFromFiles()`. Um uniform novo
@@ -471,7 +471,7 @@ Três pontos precisam ser mantidos em sincronia manualmente:
   passar disso) **não** são definidos nos shaders: `LoadShader()` insere os `#define` logo depois do
   `#version` (com `#line 2`, para os números de linha dos erros baterem com o arquivo). Uma fonte só.
 - **IDs de objeto e modos de UV**: as constantes `const int` (`PLAYER`, `GROUND`, ..., `LAMP_POLE`, `SLEEPER`,
-  `WALL` (muros de pedra e paredes dos prédios de tijolo) e
+  `WALL` (muros de pedra e paredes dos prédios de tijolo), `SUN` (quad do céu) e
   `UV_OBJ`/`UV_PLANAR_XZ`/`UV_BBOX_XY`/`UV_SPHERICAL`/`UV_BOX`) vivem em `include/object_ids.h` e são
   **copiadas** para o topo de `shader_fragment.glsl` (a sintaxe é a mesma em C++ e GLSL) — alterar
   um exige alterar o outro. Não são `#define` porque `BARRIER_LOW`, `SIGN`, `TRAIN` etc. também
@@ -530,6 +530,15 @@ emissivo `LAMP`) entram na mesma escolha das 8 luzes mais próximas que os poste
 multiplica por até `TUNNEL_AMBIENT_FACTOR` (0.6) a fração do ambiente que sobra **dentro** do túnel (`tunnel_shape.w`); o sol e o ambiente globais não mudam (bug corrigido em 2026-12-07: antes eles caíam para 20%/60% na cena toda e os prédios vistos pela boca do túnel ficavam escuros). O volume enviado ao shader vai da
 face de fora de um portal à do outro (`TUNNEL_SHADOW_PORTAL_EXTENSION` = profundidade do portal − 5 cm,
 Tarefa 7.1b): o vão dos portais fica na sombra e a fachada fica fora dela, sem piscar.
+
+**Céu, sol e nuvens** (2026-12-07, pedido da dupla): `DrawSky()` (`main.cpp`) desenha, antes dos opacos e sem
+z-buffer, um quad perpendicular à visão a `SKY_DRAW_DISTANCE` (200 m) que cobre o quadro (`object_id == SUN`). O
+fragment shader pinta cada pixel pela direção vista da câmera com `SkyColor()`: gradiente de `fog_color`
+(`SKY_COLOR`, horizonte) até `sky_zenith_color`, halo do sol (`SunGlow`) e nuvens procedurais (fbm de ruído de
+valor no plano `dir.xz/dir.y`, somem perto do horizonte); o quad soma o disco do sol. O sol desenhado
+(`SunDiscDirection()`) tem o azimute de `SUN_DIRECTION` (sombras coerentes), mas `SUN_DISC_ELEVATION` ≈ 13° (a luz
+vem de 47°, fora do quadro da câmera de perseguição). A névoa também usa `SkyColor()`: objeto enevoado some no céu
+que está atrás dele. Uniforms: `sun_disc_direction`, `sun_disc_params`, `sky_zenith_color`. E2E: `sky_sun`.
 
 **Névoa e chão até o horizonte** (Tarefa 7.1b): o fragment shader mistura a cor final (depois da
 correção gamma) com `fog_color` = `SKY_COLOR` (a mesma do `glClearColor`) por
