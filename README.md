@@ -12,7 +12,7 @@
 -  Inspirado no Subway Surfers, fizemos um jogo 3D de corrida infinita, feito em C++11 com OpenGL 3.3, que soma pontos pela distância e coleta de moedas, com obstáculos e power-ups. O personagem principal corre automaticamente e o jogador pode trocar entre 3 faixas, rolar e pular para evitar obstáculos e coletar moedas. O personagem pode coletar power-ups para incrementar seus ganhos no jogo. A velocidade aumenta com o tempo e é game over quando ele colide com um obstáculo.
 -  A funcionalidade extra que implementamos foi a de particulas, que são exibidas depois do jogador coletar uma moeda ou power-up. 30 na coleta de moedas e 80 na coleta dos power-ups (na cor do tipo do power-up). elas disparam para cima, caem sob o efeito da gravidade, quicam no chão, encolhem e desaparecem aos poucos.
 -  Ambos os integrantes estiveram presentes na idealização e especificação da aplicação. Gabriel gerou os commits iniciais junto ao Claude, com tudo sendo sempre verificado por ambos integrantes. Bruno cuidou mais da parte do personagem e suas animações dentro do jogo.
--  ## Como rodar o jogo (todos os comandos)
+  ## Como rodar o jogo 
 
 Todos os comandos rodam na raiz do repositório, salvo os que começam com `cd bin/...`. O executável só funciona de dentro de `bin/<plataforma>/`: ele carrega modelos, texturas e shaders por caminhos relativos (`../../data`, `../../src`), e de outra pasta dá erro "Cannot open image file".
 
