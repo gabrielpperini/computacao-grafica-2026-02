@@ -6,6 +6,7 @@
 - **Aluno 2 - Nome**: `Bruno Machado Haberkamp`
 - **Aluno 2 - Cartão UFRGS**: `00314594`
 
+![Menu do jogo](images/readme/jogo_menu.png)
 ## Descrição da aplicação
 
 - **Título do trabalho**: `Rail Rush`
@@ -65,9 +66,12 @@ cd bin/Release && ./main.exe     # Git Bash (ou cd bin/Debug && ./main.exe)
 ```powershell
 cd bin\Release; .\main.exe       # PowerShell (ou cd bin\Debug; .\main.exe)
 ```
- ## Imagens do Jogo
-- ![Cena do jogo](images/readme/jogo_cena.png)
-![Personagem pulando](images/readme/jogo_pulo.png)
+ 
+
+
+
+
+![Cena do jogo](images/readme/jogo_cena.png)
 ## Uso de IA
 - Nós usamos o Claude Code (Anthropic) como agente de programação, seguindo um plano dividido em tarefas. A ferramenta nos ajudou bastante a acelerar a infraestrutura (GUI, carregamento de modelos, partículas e portabilidade). Foi especialmente útil para criar os testes unitários e os testes E2E automáticos, que pegaram muitas regressões e serviram de referência para a própria IA não se perder nem quebrar o que já funcionava. Por outro lado, muitas vezes gerou código que passava nos testes mas tinha erros visuais, que só percebemos ao jogar. As partes de matemática gráfica (transformações, câmeras, iluminação e colisões) também exigiram que revisássemos tudo com cuidado. No geral, achamos a ferramenta muito útil para ganhar velocidade, mas não confiável sem a nossa revisão.
  ## Controles
